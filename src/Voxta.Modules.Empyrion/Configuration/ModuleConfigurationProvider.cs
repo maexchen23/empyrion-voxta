@@ -126,9 +126,35 @@ public class ModuleConfigurationProvider : ModuleConfigurationProviderBase, IMod
     {
         Name = "GameChat",
         Label = "Listen To The Game Chat",
-        Text = "Private messages the player sends to themselves in the game's chat (whisper to your own name) go to the " +
-               "character, as if typed here. Nobody else sees them.",
+        Text = "The player's messages in the game's chat go to the character, as if typed here. Which channels count is set " +
+               "below, separately for multiplayer and single player. Only the player's own messages are used, never other players'.",
         DefaultValue = true,
+    };
+
+    private static readonly FormChoice[] GameChatChannelChoices =
+    [
+        new() { Value = Bridge.GameChatChannels.Private, Label = "Whispers to yourself" },
+        new() { Value = Bridge.GameChatChannels.PrivateAndGlobal, Label = "Whispers to yourself + global chat" },
+        new() { Value = Bridge.GameChatChannels.All, Label = "All my messages (global, faction, alliance, whispers to yourself)" },
+        new() { Value = Bridge.GameChatChannels.Off, Label = "Off" },
+    ];
+
+    public static readonly FormChoicesField GameChatChannelsMultiplayer = new()
+    {
+        Name = "GameChatChannelsMp",
+        Label = "Game Chat Channels (Multiplayer)",
+        Text = "On a server. Whispers to yourself are seen by nobody else; global chat also goes to the other players.",
+        Choices = GameChatChannelChoices,
+        DefaultValue = Bridge.GameChatChannels.DefaultMultiplayer,
+    };
+
+    public static readonly FormChoicesField GameChatChannelsSinglePlayer = new()
+    {
+        Name = "GameChatChannelsSp",
+        Label = "Game Chat Channels (Single Player)",
+        Text = "In a single-player game nobody else is around, so the global chat can go to the character too.",
+        Choices = GameChatChannelChoices,
+        DefaultValue = Bridge.GameChatChannels.DefaultSinglePlayer,
     };
 
     public static readonly FormBooleanField GameChatMirror = new()
@@ -188,6 +214,8 @@ public class ModuleConfigurationProvider : ModuleConfigurationProviderBase, IMod
             LiveContext,
             Reactions,
             GameChat,
+            GameChatChannelsMultiplayer,
+            GameChatChannelsSinglePlayer,
             GameChatMirror,
             PollSeconds,
             ReactionCooldownSeconds,

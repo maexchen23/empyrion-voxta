@@ -16,6 +16,8 @@ namespace VoxtaBridge
     {
         static string GalaxyProbe()
         {
+            // reads every game static, which runs class constructors; in the client some of them call Unity and crash the game
+            if (spActive) return Error("/debug/galaxy is not available in single player.");
             var j = new Json().Obj();
             var asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Assembly-CSharp");
             if (asm == null) return j.Prop("error", "no Assembly-CSharp").EndObj().ToString();

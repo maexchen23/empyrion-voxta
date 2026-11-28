@@ -12,7 +12,8 @@ namespace VoxtaBridge
     /// Phase-0 spike. One DLL, role chosen by process:
     ///  - DedicatedServer: HTTP listener (/ping, /status), player list (ModApi v2 + legacy API1), receives playfield snapshots.
     ///  - PlayfieldServer: every few seconds builds a snapshot of players + their current structure and sends it to the dedi.
-    ///  - Client / SinglePlayer: not supported yet, does nothing.
+    ///  - Client: waits for a game; in single player it runs both roles in one process (SinglePlayer.cs), in a multiplayer
+    ///    client it stays off.
     /// State is static because the game may instantiate the class once for IMod and once for ModInterface.
     /// </summary>
     public partial class BridgeMod : IMod, ModInterface
@@ -62,7 +63,7 @@ namespace VoxtaBridge
                 {
                     case ApplicationMode.DedicatedServer: StartGameTextLoad(); InitDedi(); break;
                     case ApplicationMode.PlayfieldServer: StartGameTextLoad(); InitPf(); break;
-                    default: Log("client/single player not supported yet, staying idle"); break;
+                    default: InitClient(); break;
                 }
             }
             catch (Exception e)
@@ -131,30 +132,7 @@ namespace VoxtaBridge
                         break;
 
                     case CmdId.Event_Player_Info when data is PlayerInfo pi:
-                        var j = new Json().Obj()
-                            .Prop("entityId", pi.entityId).Prop("name", pi.playerName).Prop("steamId", pi.steamId)
-                            .Prop("playfield", pi.playfield).Vec("pos", pi.pos.x, pi.pos.y, pi.pos.z)
-                            .Prop("health", pi.health).Prop("healthMax", pi.healthMax)
-                            .Prop("oxygen", pi.oxygen).Prop("oxygenMax", pi.oxygenMax)
-                            .Prop("food", pi.food).Prop("foodMax", pi.foodMax)
-                            .Prop("stamina", pi.stamina).Prop("staminaMax", pi.staminaMax)
-                            .Prop("radiation", pi.radiation).Prop("radiationMax", pi.radiationMax)
-                            .Prop("bodyTemp", pi.bodyTemp).Prop("bodyTempMax", pi.bodyTempMax)
-                            .Prop("credits", pi.credits).Prop("exp", pi.exp).Prop("upgradePoints", pi.upgrade)
-                            .Prop("kills", pi.kills).Prop("died", pi.died)
-                            .Prop("bagStacks", pi.bag?.Length ?? 0).Prop("toolbarStacks", pi.toolbar?.Length ?? 0);
-                        Items(j, "toolbar", pi.toolbar);
-                        Items(j, "bag", pi.bag);
-                        if (!string.IsNullOrEmpty(pi.bpInFactory))
-                            j.Key("factory").Obj().Prop("blueprint", pi.bpInFactory).Prop("remainingS", pi.bpRemainingTime).EndObj();
-                        var json = j.EndObj().ToString();
-                        lock (sync)
-                        {
-                            legacyPlayerInfo[pi.entityId] = json; legacyEvents++;
-                            legacyPos[pi.entityId] = (pi.playfield, DateTime.UtcNow, pi.pos.x, pi.pos.y, pi.pos.z);
-                        }
-                        RecordTokens(pi);
-                        ProbeKills(pi);
+                        OnPlayerInfo(pi);
                         break;
 
                     case CmdId.Event_ChatMessage when data is ChatInfo ci:
@@ -171,6 +149,35 @@ namespace VoxtaBridge
                 }
             }
             catch (Exception e) { Log($"API1 event {eventId} failed: {e.Message}"); }
+        }
+
+        /// <summary>Player info from API1 (dedi), or built from ModApi v2 in single player.</summary>
+        static void OnPlayerInfo(PlayerInfo pi)
+        {
+            var j = new Json().Obj()
+                .Prop("entityId", pi.entityId).Prop("name", pi.playerName).Prop("steamId", pi.steamId)
+                .Prop("playfield", pi.playfield).Vec("pos", pi.pos.x, pi.pos.y, pi.pos.z)
+                .Prop("health", pi.health).Prop("healthMax", pi.healthMax)
+                .Prop("oxygen", pi.oxygen).Prop("oxygenMax", pi.oxygenMax)
+                .Prop("food", pi.food).Prop("foodMax", pi.foodMax)
+                .Prop("stamina", pi.stamina).Prop("staminaMax", pi.staminaMax)
+                .Prop("radiation", pi.radiation).Prop("radiationMax", pi.radiationMax)
+                .Prop("bodyTemp", pi.bodyTemp).Prop("bodyTempMax", pi.bodyTempMax)
+                .Prop("credits", pi.credits).Prop("exp", pi.exp).Prop("upgradePoints", pi.upgrade)
+                .Prop("kills", pi.kills).Prop("died", pi.died)
+                .Prop("bagStacks", pi.bag?.Length ?? 0).Prop("toolbarStacks", pi.toolbar?.Length ?? 0);
+            Items(j, "toolbar", pi.toolbar);
+            Items(j, "bag", pi.bag);
+            if (!string.IsNullOrEmpty(pi.bpInFactory))
+                j.Key("factory").Obj().Prop("blueprint", pi.bpInFactory).Prop("remainingS", pi.bpRemainingTime).EndObj();
+            var json = j.EndObj().ToString();
+            lock (sync)
+            {
+                legacyPlayerInfo[pi.entityId] = json; legacyEvents++;
+                legacyPos[pi.entityId] = (pi.playfield, DateTime.UtcNow, pi.pos.x, pi.pos.y, pi.pos.z);
+            }
+            RecordTokens(pi);
+            ProbeKills(pi);
         }
 
         // ----- dedicated server ---------------------------------------------------
@@ -235,6 +242,15 @@ namespace VoxtaBridge
                 };
             }
             j.EndArr();
+            if (spActive)
+            {
+                FixLocalPlayfield(cache);
+                j = new Json().Arr();
+                foreach (var d in cache.Values)
+                    j.Obj().Prop("entityId", d.EntityId).Prop("name", d.Name).Prop("steamId", d.SteamId)
+                        .Prop("playfield", d.Playfield).Prop("online", d.Online).EndObj();
+                j.EndArr();
+            }
             Dictionary<int, DediPlayer> before;
             lock (sync) { before = dediPlayers; playersJson = j.ToString(); dediPlayers = cache; }
             // arrival in another playfield: Voxta's star markers for that system go away
@@ -254,12 +270,29 @@ namespace VoxtaBridge
                 (int player, int item, int count, int ammo) g;
                 lock (sync)
                 {
-                    if (pendingGives.Count == 0 || legacy == null) return;
+                    if (pendingGives.Count == 0 || !Api1Available) return;
                     g = pendingGives.Dequeue();
                 }
-                legacy.Game_Request(CmdId.Request_Player_AddItem, ++legacySeq, new IdItemStack(g.player, new ItemStack(g.item, g.count) { ammo = g.ammo }));
+                var add = new IdItemStack(g.player, new ItemStack(g.item, g.count) { ammo = g.ammo });
+                if (legacy != null) legacy.Game_Request(CmdId.Request_Player_AddItem, ++legacySeq, add);
+                else
+                {
+                    var (ok, _, why) = SpApi1(CmdId.Request_Player_AddItem, add);
+                    if (!ok) { Log($"debug give failed: {why}"); continue; }
+                }
                 Log($"debug give: player {g.player} item {g.item} x{g.count}{(g.ammo != 0 ? $" (ammo/token id {g.ammo})" : "")}");
             }
+        }
+
+        /// <summary>The commit this DLL was built from (the SDK appends it to the informational version); empty without git.</summary>
+        static readonly string BuildCommit = ShortCommit(typeof(BridgeMod).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+        static string ShortCommit(string version)
+        {
+            var plus = version?.IndexOf('+') ?? -1;
+            if (plus < 0) return "";
+            var sha = version.Substring(plus + 1);
+            return sha.Length > 7 ? sha.Substring(0, 7) : sha;
         }
 
         static (int, string) Handle(string method, string path, string auth, string body)
@@ -345,6 +378,7 @@ namespace VoxtaBridge
             {
                 return (200, new Json().Obj().Prop("ok", true).Prop("mod", ModName)
                     .Prop("version", Assembly.GetExecutingAssembly().GetName().Version.ToString())
+                    .Prop("build", BuildCommit)
                     .Prop("mode", mode.ToString()).Prop("uptimeS", (long)(DateTime.UtcNow - startedAt).TotalSeconds).Prop("gameTimeS", GameTimeSeconds())
                     .EndObj().ToString());
             }
@@ -353,7 +387,8 @@ namespace VoxtaBridge
 
             if (path == "/status")
             {
-                var j = new Json().Obj();
+                // mode: the module picks its chat channels by it (single player or a server)
+                var j = new Json().Obj().Prop("mode", mode.ToString());
                 List<DediPlayer> online;
                 lock (sync) online = dediPlayers.Values.Where(x => x.Online).ToList();
                 if (tradeMissions != null && online.Count > 0) WriteQuestStatus(j, online); // global.db reads: outside the lock
@@ -424,51 +459,59 @@ namespace VoxtaBridge
             var now = DateTime.UtcNow;
             try
             {
-                if (mode == ApplicationMode.DedicatedServer)
-                {
-                    FlushDediOutbox(); // every tick: transfer requests are waiting on HTTP threads
-                    FlushGives();
-                    FlushSays();
-                    FlushApi1Outbox();
-                    FlushBookmarkPushes();
-                    QuestRecorderTick();
-                    ProbeStatsTick();
-                    if (now < nextDediRefresh) return;
-                    nextDediRefresh = now.AddMilliseconds(config?.SnapshotIntervalMs ?? 2000);
-                    RefreshDediPlayers();
-                }
-                else if (mode == ApplicationMode.PlayfieldServer)
-                {
-                    ProcessPfInbox(); // every tick
-                    SampleHits(now);
-                    ProcessMarkerRemovals();
-                    if (now < nextSnapshot) return;
-                    nextSnapshot = now.AddMilliseconds(2000);
-                    var loaded = playfields.ToList();
-                    // Resend the mapping now and then, so a restarted dedi gets it again.
-                    if (loaded.Count > 0 && now >= nextMappingSend)
-                    {
-                        nextMappingSend = now.AddMinutes(10);
-                        SendMappingToDedi(loaded[0].Name);
-                    }
-                    foreach (var pf in loaded)
-                    {
-                        try { TrackNewStructures(pf); } catch (Exception e) { Log($"new structures for {pf.Name} failed: {e.Message}"); }
-                        SendSnapshot(pf);
-                        try { SendBoxes(pf); } catch (Exception e) { Log($"boxes for {pf.Name} failed: {e.Message}"); }
-                        try { ProbeNpcs(pf); } catch (Exception e) { Log($"probe npcs: {e.Message}"); }
-                        try { ProbeControl(pf); } catch (Exception e) { Log($"probe control: {e.Message}"); }
-                        try { ProbeNewStructures(pf); } catch (Exception e) { Log($"probe new structures: {e.Message}"); }
-                        try { ProbeCommands(pf); } catch (Exception e) { Log($"probe commands: {e.Message}"); }
-                    }
-                    ForgetAbsentPlayers(loaded);
-                    ScanSizes(loaded, now);
-                }
+                if (mode == ApplicationMode.DedicatedServer) DediTick(now);
+                else if (mode == ApplicationMode.PlayfieldServer) PfTick(now);
+                else SinglePlayerTick(now); // client: runs only while a single-player game is on
             }
             catch (Exception e)
             {
                 Log($"update failed: {e.GetType().Name}: {e.Message}");
             }
+        }
+
+        /// <summary>Dedi part, every tick (dedicated server, or single player).</summary>
+        static void DediTick(DateTime now)
+        {
+            FlushDediOutbox(); // every tick: transfer requests are waiting on HTTP threads
+            FlushGives();
+            FlushSays();
+            FlushApi1Outbox();
+            FlushBookmarkPushes();
+            QuestRecorderTick();
+            ProbeStatsTick();
+            if (now < nextDediRefresh) return;
+            nextDediRefresh = now.AddMilliseconds(config?.SnapshotIntervalMs ?? 2000);
+            RefreshDediPlayers();
+        }
+
+        /// <summary>Playfield part, every tick (playfield server, or single player).</summary>
+        static void PfTick(DateTime now)
+        {
+            ProcessPfInbox(); // every tick
+            SampleHits(now);
+            ProcessMarkerRemovals();
+            if (now < nextSnapshot) return;
+            nextSnapshot = now.AddMilliseconds(2000);
+            List<IPlayfield> loaded;
+            lock (playfields) loaded = playfields.ToList();
+            // Resend the mapping now and then, so a restarted dedi gets it again (in single player both share it already).
+            if (loaded.Count > 0 && now >= nextMappingSend && !spActive)
+            {
+                nextMappingSend = now.AddMinutes(10);
+                SendMappingToDedi(loaded[0].Name);
+            }
+            foreach (var pf in loaded)
+            {
+                try { TrackNewStructures(pf); } catch (Exception e) { Log($"new structures for {pf.Name} failed: {e.Message}"); }
+                SendSnapshot(pf);
+                try { SendBoxes(pf); } catch (Exception e) { Log($"boxes for {pf.Name} failed: {e.Message}"); }
+                try { ProbeNpcs(pf); } catch (Exception e) { Log($"probe npcs: {e.Message}"); }
+                try { ProbeControl(pf); } catch (Exception e) { Log($"probe control: {e.Message}"); }
+                try { ProbeNewStructures(pf); } catch (Exception e) { Log($"probe new structures: {e.Message}"); }
+                try { ProbeCommands(pf); } catch (Exception e) { Log($"probe commands: {e.Message}"); }
+            }
+            ForgetAbsentPlayers(loaded);
+            ScanSizes(loaded, now);
         }
 
         static void SendSnapshot(IPlayfield pf)
@@ -532,7 +575,7 @@ namespace VoxtaBridge
             j.EndArr().EndObj();
 
             var data = Encoding.UTF8.GetBytes(PacketPrefix + j);
-            if (!api.Network.SendToDedicatedServer(ModName, data, pf.Name))
+            if (!SendToDedi(data, pf.Name))
                 Log($"SendToDedicatedServer returned false for {pf.Name}");
         }
 
@@ -595,14 +638,14 @@ namespace VoxtaBridge
                 sb.Append(kv.Key).Append('\t').Append(kv.Value).Append('\n');
                 if (sb.Length > 32000)
                 {
-                    api.Network.SendToDedicatedServer(ModName, Encoding.UTF8.GetBytes(sb.ToString()), playfieldName);
+                    SendToDedi(Encoding.UTF8.GetBytes(sb.ToString()), playfieldName);
                     packets++;
                     sb.Clear().Append(MappingPrefix);
                 }
             }
             if (sb.Length > MappingPrefix.Length)
             {
-                api.Network.SendToDedicatedServer(ModName, Encoding.UTF8.GetBytes(sb.ToString()), playfieldName);
+                SendToDedi(Encoding.UTF8.GetBytes(sb.ToString()), playfieldName);
                 packets++;
             }
             Log($"sent item mapping to dedi: {all.Count} entries in {packets} packets");
@@ -650,7 +693,7 @@ namespace VoxtaBridge
             try { content = api.Application.GetPathFor(AppFolder.Content); } catch (Exception e) { Log($"no content path: {e.Message}"); }
             try { scenario = api.Application.GetPathFor(AppFolder.ActiveScenario); } catch (Exception e) { Log($"no scenario path: {e.Message}"); }
             if (string.IsNullOrEmpty(scenario) && !string.IsNullOrEmpty(content))
-                scenario = ScenarioFromServerConfig(content);
+                scenario = mode == ApplicationMode.SinglePlayer ? ScenarioFromSaveGame(content) : ScenarioFromServerConfig(content);
             contentDir = content;
             scenarioDir = scenario;
             Log($"game text: content={content ?? "-"}, scenario={scenario ?? "-"}");
@@ -666,7 +709,7 @@ namespace VoxtaBridge
                     recipes = r;
                     Log($"recipes ready: {r.Count}");
                     Log($"game text ready in {sw.ElapsedMilliseconds} ms: {t.LocalizationCount} texts, {t.EntryCount} items/blocks, {t.TokenCount} tokens");
-                    if (mode == ApplicationMode.DedicatedServer) LoadTraderIndex(content, scenario);
+                    if (DediRole) LoadTraderIndex(content, scenario);
                 }
                 catch (Exception e) { Log($"game text load failed: {e.Message}"); }
             });

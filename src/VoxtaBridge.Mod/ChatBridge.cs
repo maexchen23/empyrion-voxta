@@ -54,11 +54,16 @@ namespace VoxtaBridge
             AddChat(ci.playerId, channel, ci.recipientEntityId, ci.msg, "api1");
         }
 
+        /// <summary>The private channel (MsgChannel.SinglePlayer; API1 type 8): a whisper to one player.</summary>
+        static bool IsWhisperChannel(string channel) => channel == "SinglePlayer";
+
         static void AddChat(int player, string channel, int recipient, string text, string source)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            // only whispers to oneself: the private channel to the character (nobody else sees them)
-            if (recipient != player) return;
+            // The player's own messages on every channel (the module picks the channels it listens to); a whisper is kept
+            // only when it goes to the player themselves (a whisper to someone else is private to them). Lines are
+            // filed under the sender the game reports, so other players' messages never show up as the player's.
+            if (IsWhisperChannel(channel) && recipient != player) return;
             // never our own whispers coming back (would loop: reply -> chat -> character -> reply)
             lock (recentSays)
             {

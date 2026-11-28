@@ -33,7 +33,19 @@ namespace VoxtaBridge
             lock (galaxyLock)
             {
                 if (galaxyStars != null || galaxyStarsError != null) return galaxyStars;
-                try { galaxyStars = ReadGalaxyStars(out galaxyStarsError); }
+                try
+                {
+                    // Single player: reading a game static can run its class constructor, and in the client some of
+                    // them call Unity (Resources.Load), which crashes the game off the main thread (seen 2026-11-27).
+                    if (spActive)
+                    {
+                        string err = null;
+                        galaxyStars = OnMain(() => ReadGalaxyStars(out err), 15000);
+                        galaxyStarsError = galaxyStars == null ? err ?? "no answer from the game thread" : null;
+                        if (err == null && galaxyStars == null) { var e = galaxyStarsError; galaxyStarsError = null; Log($"galaxy: {e}, will retry"); return null; }
+                    }
+                    else galaxyStars = ReadGalaxyStars(out galaxyStarsError);
+                }
                 catch (Exception e) { galaxyStarsError = e.Message; }
                 Log(galaxyStars != null ? $"galaxy: {galaxyStars.Count} stars read" : $"galaxy: not available ({galaxyStarsError})");
                 return galaxyStars;
@@ -80,7 +92,11 @@ namespace VoxtaBridge
             {
                 FieldInfo[] fields;
                 try { fields = t.GetFields(all); } catch { continue; }
-                foreach (var f in fields.Where(f => f.IsStatic))
+                // Only statics that can hold the list: the list itself, or a singleton (field of its own type) with a list
+                // field. Reading any other static would run that class's constructor for nothing (and in the client
+                // some constructors touch Unity).
+                var hasListField = fields.Any(x => !x.IsStatic && x.FieldType == listType);
+                foreach (var f in fields.Where(f => f.IsStatic && (f.FieldType == listType || (f.FieldType == t && hasListField))))
                 {
                     object v;
                     try { v = f.GetValue(null); } catch { continue; }

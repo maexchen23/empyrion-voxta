@@ -145,7 +145,7 @@ namespace VoxtaBridge
                 if (psi.StateChange == PdaStateChange.ChapterCompleted) RecordPdaCompletion(psi.PlayerId, psi.Name);
                 else if (pdaActive.TryGetValue(psi.PlayerId, out var cur) && cur == psi.Name) pdaActive.Remove(psi.PlayerId);
             }
-            Log($"API1 PDA {psi.StateChange} '{psi.Name}' (player {psi.PlayerId})");
+            Log($"{(spActive ? "PDA (polled)" : "API1 PDA")} {psi.StateChange} '{psi.Name}' (player {psi.PlayerId})");
             if (config?.QuestLog != true) return;
             DediPlayer p;
             lock (sync) dediPlayers.TryGetValue(psi.PlayerId, out p);

@@ -44,6 +44,7 @@ namespace VoxtaBridge
         /// <summary>HTTP thread. With <paramref name="expectReply"/> waits up to 5 s for the event with our seq.</summary>
         static (bool ok, CmdId evt, object data) Api1(CmdId cmd, object payload, bool expectReply)
         {
+            if (legacy == null && spActive) return SpApi1(cmd, payload); // single player: answered in-process
             if (legacy == null) return (false, CmdId.Event_Error, "API1 not attached");
             var seq = NextApi1Seq();
             Api1Pending p = null;

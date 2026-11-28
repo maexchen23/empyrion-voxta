@@ -39,4 +39,36 @@ public class GameChatTests
         Assert.Empty(f.Take([(1, "Global", "after restart")]));
         Assert.Equal(["next"], f.Take([(1, "Global", "after restart"), (2, "Global", "next")]));
     }
+
+    [Fact]
+    public void Channels_per_choice()
+    {
+        Assert.True(GameChatChannels.Allows("private", "SinglePlayer"));
+        Assert.False(GameChatChannels.Allows("private", "Global"));
+        Assert.True(GameChatChannels.Allows("private_global", "Global"));
+        Assert.False(GameChatChannels.Allows("private_global", "Faction"));
+        Assert.True(GameChatChannels.Allows("all", "Alliance"));
+        Assert.False(GameChatChannels.Allows("all", "Server"));
+        Assert.False(GameChatChannels.Allows("off", "SinglePlayer"));
+        Assert.False(GameChatChannels.Allows("nonsense", "Global")); // unknown → the safe default (whispers only)
+    }
+
+    [Fact]
+    public void Mode_picks_the_setting()
+    {
+        Assert.Equal("private_global", GameChatChannels.For("SinglePlayer", "private", null));
+        Assert.Equal("all", GameChatChannels.For("SinglePlayer", "private", "all"));
+        Assert.Equal("private", GameChatChannels.For("DedicatedServer", null, "all"));
+        Assert.Equal("private", GameChatChannels.For(null, null, null));
+    }
+
+    [Fact]
+    public void Filtered_lines_feed_the_filter()
+    {
+        var f = new GameChatFilter(null);
+        List<(long, string, string)> first = [(1, "Global", "old")];
+        f.Take(GameChatChannels.Filter(first, "private_global"));
+        List<(long, string, string)> next = [(1, "Global", "old"), (2, "Faction", "to my faction"), (3, "Global", "hello ida"), (4, "SinglePlayer", "psst")];
+        Assert.Equal(["hello ida", "psst"], f.Take(GameChatChannels.Filter(next, "private_global")));
+    }
 }

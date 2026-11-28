@@ -58,7 +58,7 @@ namespace VoxtaBridge
                 lock (sync) player = PickPlayer(f.Get("player"), out why);
                 if (player == null) return (200, Error(why));
                 string bag = "", toolbar = "";
-                if (legacy != null)
+                if (Api1Available)
                 {
                     var inv = GetInventory(player.EntityId, out _);
                     if (inv != null) { bag = Stacks.Encode(ToStacks(inv.bag)); toolbar = Stacks.Encode(ToStacks(inv.toolbelt)); }

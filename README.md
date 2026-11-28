@@ -3,7 +3,8 @@
 Lets a [Voxta](https://voxta.ai) AI character follow your **Empyrion: Galactic Survival** game and help you in it, by voice
 or chat. It has two parts:
 
-- **VoxtaBridge**, a server mod for the Empyrion dedicated server: reads the game state and carries out actions.
+- **VoxtaBridge**, a game mod for the Empyrion dedicated server or a single-player game: reads the game state and
+  carries out actions.
 - **Voxta module "Empyrion: Galactic Survival"**: gives the character tools, a live view of the game and know-how (skills).
 
 Tested with the **Reforged Eden 2** scenario; most features also work with vanilla Empyrion.
@@ -50,7 +51,9 @@ switches your ships on her own when you set a watch, all through the bridge. Mor
 - **Watches**: "tell me when …": she can watch for you entering or leaving a ship or base, taking or leaving the pilot
   seat, docking, landing, a signal or device changing, or a new ship or base appearing, and act on it as you asked
   (e.g. power the miner down when you leave it docked). They are kept per game server and survive restarts.
-- **Game chat**: whisper to yourself in the game's chat to talk to the character (nobody else sees it); she can put
+- **Game chat**: whisper to yourself in the game's chat to talk to the character (nobody else sees it); in single
+  player the global chat reaches her too. Which channels she listens on is a module setting, one for multiplayer and
+  one for single player. She can put
   details like item counts into your chat, and optionally mirror all her replies there (for playing without voice).
 - **Reacts** to game events: arriving somewhere, health, suit oxygen and food running low (or the player dying), ship
   tanks running low or out, shield down, a new ship or base from a blueprint or a starter block, new or completed
@@ -87,7 +90,7 @@ Don't run it on a public server, and don't share the token with people you would
 
 ## Requirements
 
-- An Empyrion **dedicated server** you can install mods on.
+- An Empyrion **dedicated server** you can install mods on, or a **single-player** game (see below).
 - **Voxta Server 1.13** or newer, with a model that supports **tool calling**.
 - The Voxta server must reach the game server's bridge port (default 30016/tcp).
 
@@ -97,6 +100,28 @@ Don't run it on a public server, and don't share the token with people you would
    `Content/Mods/` folder (you get `Content/Mods/VoxtaBridge/`).
 2. Restart the server. On first start the mod writes `VoxtaBridge.cfg` next to its DLL, with a random **token**.
 3. Open the port (default **30016/tcp**) **only for the Voxta host**: the token protects the API, but it is plain HTTP.
+
+## Single player
+
+The same mod runs inside your game client; there is no server to set up.
+
+1. Unzip `VoxtaBridge-<version>.zip` into the game's own `Content/Mods/` folder (you get `Content/Mods/VoxtaBridge/`).
+2. Load a single-player save. The bridge runs only while a game is loaded, and writes `VoxtaBridge.cfg` with a random
+   **token** next to its DLL the first time.
+3. Install the Voxta module as below. **Bridge URL** is `http://127.0.0.1:30016` if Voxta runs on the same PC. If it
+   doesn't, use the gaming PC's address and open the port in its firewall for the Voxta host only. If nothing else
+   needs to reach the bridge, set `BindAddress=127.0.0.1` in `VoxtaBridge.cfg`.
+
+In a multiplayer game the client copy of the mod stays off: the server's copy does the work.
+
+Differences to a server:
+
+- Tested with Reforged Eden 2 on game version 1.20.1 (build 5232), with the game running under Proton on Linux.
+- Moving items to and from your own inventory uses internal game functions (switch off with
+  `SinglePlayerInventoryWrites=false`).
+- Not yet tested in single player: scripted fights and the cooldowns of repeatable PDA missions.
+- After going from single player to a server without restarting the game, whispers to yourself may not reach the
+  character. Restart the game.
 
 ## Install the Voxta module
 
@@ -133,6 +158,7 @@ plain text is in [`characters/ida/ida.md`](characters/ida/ida.md).
 |---|---|---|
 | `Port`, `BindAddress` | `30016`, `0.0.0.0` | where the bridge listens |
 | `Token` | random | the key the Voxta module sends |
+| `SinglePlayerInventoryWrites` | `true` | single player: allow moving items to and from your inventory |
 | `TransfersEnabled` | `true` | allow moving items and crafting at all |
 | `RequireOwnership` | `true` | only the player's own or their faction's structures |
 | `MaxItemsPerTransfer` | `10000` | per move or craft |
@@ -152,7 +178,7 @@ plain text is in [`characters/ida/ida.md`](characters/ida/ida.md).
 | `MicroJumpBodyClearanceMeters` | `2000` | aimed at a planet or moon: stop this far above the surface |
 | `MicroJumpRequireDrive` | `true` | a Prototype Micro Jump Drive must be on board |
 
-Missing keys use these defaults. Restart the server after a change.
+Missing keys use these defaults. Restart the server (in single player: reload the save) after a change.
 
 ## Build from source
 

@@ -34,6 +34,9 @@ namespace VoxtaBridge
         static readonly Dictionary<string, string> KnownGameBuilds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["15eb372cb612c2f791f5d7e4b72d6d44e3b8a7b96c39e7013c5816b106c5c1f4"] = "v1.20.1 build 5232, playfield server",
+            // checked offline against the playfield server build: the same 12 structure classes with a unique signal
+            // method, shield state + capacity, 49 device lists, a unique power switch on the player classes
+            ["28e43d961a14a636617747b8734e6ec89f47ea6e57a2ee3f31533237bf468369"] = "v1.20.1 build 5232, game client (single player)",
         };
 
         static bool? verified;

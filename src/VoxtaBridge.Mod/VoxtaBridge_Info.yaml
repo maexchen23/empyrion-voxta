@@ -3,5 +3,6 @@ Description: Bridge between Empyrion and the Voxta AI companion module
 Author: Maexchen
 Version: 0.0.1
 
-# Dedi: listener + routing; PfServer: structure/player data. Client stays off until single player is supported.
-ModTargets: Dedi,PfServer
+# Dedi: listener + routing; PfServer: structure/player data; Client: single player runs both in the game client
+# (a multiplayer client loads the mod but it stays off there).
+ModTargets: Client,Dedi,PfServer

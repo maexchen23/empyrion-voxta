@@ -90,7 +90,9 @@ public class EmpyrionAugmentationsService(
                             ModuleConfiguration.GetOptional<Dictionary<string, string>>(GameEventSettings.LevelsField)?
                                 .Select(r => (IReadOnlyDictionary<string, string>)r)), GameEventConfig.Default),
                         Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.GameChat), true),
-                        Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.GameChatMirror), false));
+                        Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.GameChatMirror), false),
+                        Setting(() => ModuleConfiguration.GetOptional(ModuleConfigurationProvider.GameChatChannelsMultiplayer), null) ?? GameChatChannels.DefaultMultiplayer,
+                        Setting(() => ModuleConfiguration.GetOptional(ModuleConfigurationProvider.GameChatChannelsSinglePlayer), null) ?? GameChatChannels.DefaultSinglePlayer);
 
                     var instance = new EmpyrionChatAugmentationInstance(
                         session,

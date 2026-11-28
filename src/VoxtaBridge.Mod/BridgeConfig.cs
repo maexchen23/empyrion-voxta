@@ -27,6 +27,8 @@ namespace VoxtaBridge
         public bool RequireConstructor = false;
         /// <summary>Micro jumps (RE2 Prototype Micro Jump Drive): on/off, jump length, own cooldown (RE2: 120 s), drive required.</summary>
         public bool MicroJumpEnabled = true;
+        /// <summary>Single player: change the player's bag/toolbar through the game objects (API1 doesn't exist there).</summary>
+        public bool SinglePlayerInventoryWrites = true;
         public double MicroJumpMinMeters = 1000;
         public double MicroJumpMaxMeters = 25000;
         public int MicroJumpCooldownSeconds = 60;
@@ -91,6 +93,7 @@ namespace VoxtaBridge
             if (values.TryGetValue("AllowUnverifiedGameInternals", out var ag) && bool.TryParse(ag, out var agb)) cfg.AllowUnverifiedGameInternals = agb;
             double D(string k, double d) => values.TryGetValue(k, out var v) && double.TryParse(v, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var x) && x >= 0 ? x : d;
+            if (values.TryGetValue("SinglePlayerInventoryWrites", out var spi) && bool.TryParse(spi, out var spib)) cfg.SinglePlayerInventoryWrites = spib;
             if (values.TryGetValue("MicroJumpEnabled", out var mje) && bool.TryParse(mje, out var mjeb)) cfg.MicroJumpEnabled = mjeb;
             cfg.MicroJumpMinMeters = D("MicroJumpMinMeters", cfg.MicroJumpMinMeters);
             cfg.MicroJumpMaxMeters = D("MicroJumpMaxMeters", cfg.MicroJumpMaxMeters);
@@ -118,7 +121,8 @@ namespace VoxtaBridge
                         $"MicroJumpEnabled={cfg.MicroJumpEnabled}\nMicroJumpMinMeters={cfg.MicroJumpMinMeters}\nMicroJumpMaxMeters={cfg.MicroJumpMaxMeters}\n" +
                         $"MicroJumpCooldownSeconds={cfg.MicroJumpCooldownSeconds}\nMicroJumpRequireDrive={cfg.MicroJumpRequireDrive}\nMicroJumpHitLockSeconds={cfg.MicroJumpHitLockSeconds}\n" +
                         $"MicroJumpBodyClearanceMeters={cfg.MicroJumpBodyClearanceMeters.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n" +
-                        $"MicroJumpKmPerPentaxid={cfg.MicroJumpKmPerPentaxid.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n",
+                        $"MicroJumpKmPerPentaxid={cfg.MicroJumpKmPerPentaxid.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n" +
+                        $"SinglePlayerInventoryWrites={cfg.SinglePlayerInventoryWrites}\n",
                         new UTF8Encoding(false));
                     log($"wrote new config with a fresh token: {cfg.Path}");
                 }

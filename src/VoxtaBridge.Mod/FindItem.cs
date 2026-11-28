@@ -25,7 +25,7 @@ namespace VoxtaBridge
             if (player == null) return (409, Error(why));
 
             string bag = "", toolbar = "";
-            if (legacy != null)
+            if (Api1Available)
             {
                 var inv = GetInventory(player.EntityId, out _);
                 if (inv != null)

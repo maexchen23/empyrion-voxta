@@ -59,7 +59,7 @@ namespace VoxtaBridge
             if (toPlayer || fromPlayer)
             {
                 if (toPlayer && fromPlayer) return (400, Error("Source and target are both the player's inventory."));
-                if (legacy == null) return (503, Error("The player inventory can't be changed: API1 is not attached on this server."));
+                if (!Api1Available) return (503, Error("The player inventory can't be changed: API1 is not attached on this server."));
                 DediPlayer who;
                 string whyNot;
                 lock (sync) who = PickPlayer(f.Get("player"), out whyNot);
@@ -148,7 +148,7 @@ namespace VoxtaBridge
                     if (dediOutbox.Count == 0) return;
                     next = dediOutbox.Dequeue();
                 }
-                if (!api.Network.SendToPlayfieldServer(ModName, next.playfield, next.data))
+                if (!SendToPf(next.playfield, next.data))
                     Log($"SendToPlayfieldServer({next.playfield}) returned false");
             }
         }
@@ -245,7 +245,7 @@ namespace VoxtaBridge
                 if (lastResolved != null && op != "set-active" && op != "structure-info" && op != "pois-pos")
                     result = WithWorkingFrom(result, lastResolved);
                 var reply = ReplyPrefix + Form.Encode(("id", req.Get("id")), ("result", result));
-                api.Network.SendToDedicatedServer(ModName, Encoding.UTF8.GetBytes(reply), req.Get("playfield") ?? "");
+                SendToDedi(Encoding.UTF8.GetBytes(reply), req.Get("playfield") ?? "");
             }
         }
 

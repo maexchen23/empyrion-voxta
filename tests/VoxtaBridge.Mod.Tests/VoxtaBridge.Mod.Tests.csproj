@@ -13,6 +13,8 @@
         <Compile Include="..\..\src\VoxtaBridge.Mod\Transfers.cs" Link="Transfers.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\Form.cs" Link="Form.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\Stacks.cs" Link="Stacks.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\GameInventory.cs" Link="GameInventory.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\PdaTracker.cs" Link="PdaTracker.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\Recipes.cs" Link="Recipes.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\ItemSearch.cs" Link="ItemSearch.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\SizeMemory.cs" Link="SizeMemory.cs" />

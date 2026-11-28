@@ -14,7 +14,8 @@ namespace Voxta.Modules.Empyrion.ChatAugmentations;
 /// <param name="ReactionCooldown">Minimum time between two spoken reactions.</param>
 /// <param name="VcSuffix">Name suffix of the crafting container.</param>
 public sealed record LiveSettings(bool LiveContext, bool Reactions, TimeSpan PollInterval, TimeSpan ReactionCooldown, string VcSuffix = "VC",
-    GameEventConfig? Events = null, bool GameChat = true, bool GameChatMirror = false);
+    GameEventConfig? Events = null, bool GameChat = true, bool GameChatMirror = false,
+    string GameChatChannelsMp = GameChatChannels.DefaultMultiplayer, string GameChatChannelsSp = GameChatChannels.DefaultSinglePlayer);
 
 public sealed class EmpyrionChatAugmentationInstance(
     IChatSessionChatAugmentationApi session,
@@ -1106,7 +1107,9 @@ public sealed class EmpyrionChatAugmentationInstance(
                     context = state?.ToContext() ?? $"[ EMPYRION ] {error}";
                     if (live.GameChat && view?.SteamId is { } chatPlayer)
                     {
-                        var chatTexts = gameChat.Take(GameView.ChatLines(doc.RootElement, chatPlayer));
+                        var mode = doc.RootElement.TryGetProperty("mode", out var m) ? m.GetString() : null;
+                        var channels = GameChatChannels.For(mode, live.GameChatChannelsMp, live.GameChatChannelsSp);
+                        var chatTexts = gameChat.Take(GameChatChannels.Filter(GameView.ChatLines(doc.RootElement, chatPlayer), channels));
                         foreach (var text in chatTexts)
                         {
                             logger.LogInformation("Empyrion game chat -> character ({Length} chars)", text.Length);

@@ -99,7 +99,7 @@ namespace VoxtaBridge
                     sb.Append(line.Encode()).Append('\n');
                 }
             }
-            if (!api.Network.SendToDedicatedServer(ModName, Encoding.UTF8.GetBytes(sb.ToString()), pf.Name))
+            if (!SendToDedi(Encoding.UTF8.GetBytes(sb.ToString()), pf.Name))
                 Log($"SendToDedicatedServer (boxes) returned false for {pf.Name}");
         }
 
