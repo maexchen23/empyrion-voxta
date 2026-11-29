@@ -1371,6 +1371,11 @@ public sealed class GameView
                 ? Array(pfn, "newStructures").Select(n => new NewStructure((int)(Double(n, "id") ?? 0), Str(n, "name") ?? "", Str(n, "type") ?? "",
                     Str(n, "kind") ?? "", Str(n, "blueprint"))).ToList()
                 : [],
+            Threats = SteamId != null && _root.TryGetProperty("threats", out var th) && th.ValueKind == JsonValueKind.Object
+                ? Array(th, SteamId).Select(t => new ThreatInfo(Str(t, "key") ?? "", Str(t, "name") ?? "", Str(t, "faction") ?? "",
+                    Bool(t, "vessel") == true, (int)(Double(t, "distance") ?? 0), (int)(Double(t, "range") ?? 0),
+                    (int)(Double(t, "etaS") ?? 0), (int)(Double(t, "others") ?? 0), (int)(Double(t, "drones") ?? 0))).ToList()
+                : [],
             Landed = PlayerOnActive && s is { } sLand && Str(sLand, "name") == shipName ? Bool(sLand, "landed") : null,
             VisitingName = visiting is { } v1 ? Str(v1, "name") : null,
             VisitingType = visiting is { } v2 ? Str(v2, "type") : null,
@@ -1383,6 +1388,13 @@ public sealed class GameView
                     Str(m, "where"), Bool(m, "followUp") == true, Bool(m, "pursued") == true, Needs(m))).ToList()
                 : null,
             PursuingProgress = Pursuing is { } pq3 && Needs(pq3) is { Count: > 0 } pn ? pn.Select(n => (n, Carried(n))).ToList() : null,
+            Sightings = SteamId != null && _root.TryGetProperty("sightings", out var sg) && sg.ValueKind == JsonValueKind.Object &&
+                        sg.TryGetProperty(SteamId, out var seen)
+                ? Array(seen, "pois").Select(x => new Sighting(Str(x, "key") ?? "", Str(x, "poi") ?? "", Str(x, "faction"), Bool(x, "handIn") == true,
+                    Array(x, "sells").Select(s => s.GetString() ?? "").ToList(), Str(x, "locked"))).ToList()
+                : null,
+            SightingsPlayfield = SteamId != null && _root.TryGetProperty("sightings", out var sgp) && sgp.ValueKind == JsonValueKind.Object &&
+                                 sgp.TryGetProperty(SteamId, out var here) ? Str(here, "playfield") : null,
             HeldContracts = a is { } hc
                 ? Array(hc, "toolbar").Concat(Array(hc, "bag"))
                     .Where(i => i.TryGetProperty("contract", out var c) && c.ValueKind == JsonValueKind.Object && Long(i, "tokenId") is not null)
@@ -1430,8 +1442,6 @@ public sealed class GameView
             DestroyedBlocks = _pfPlayer is { } dp && dp.TryGetProperty("destroyed", out var de) && de.ValueKind == JsonValueKind.Object
                 ? de.EnumerateObject().Where(x => x.Value.ValueKind == JsonValueKind.Number).ToDictionary(x => x.Name, x => x.Value.GetInt32())
                 : null,
-            FactoryBlueprint = a is { } f1 && f1.TryGetProperty("factory", out var fac) ? Str(fac, "blueprint") : null,
-            FactoryRemainingS = a is { } f2 && f2.TryGetProperty("factory", out var fac2) ? Get(fac2, "remainingS") : null,
         };
     }
 

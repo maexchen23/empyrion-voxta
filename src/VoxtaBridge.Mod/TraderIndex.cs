@@ -41,6 +41,8 @@ namespace VoxtaBridge
         public int Id;
         public string Name, Abbrev;
         public bool Reputation;
+        /// <summary>Flagged hostile in Factions.ecf (factions without reputation: Alien, Warlord, …).</summary>
+        public bool Unfriendly;
         public string Label => string.IsNullOrEmpty(Abbrev) ? Name : Abbrev;
     }
 
@@ -119,6 +121,15 @@ namespace VoxtaBridge
         public List<TraderOffer> Sellers(string item) =>
             item != null && offersByItem.TryGetValue(item, out var l) ? l.Where(o => o.Sells).ToList() : new List<TraderOffer>();
 
+        /// <summary>Which of these items (internal names) the traders of a POI prefab sell.</summary>
+        public List<string> SoldAt(string prefab, IEnumerable<string> items)
+        {
+            var pre = Prefab(prefab);
+            if (pre == null) return new List<string>();
+            var here = new HashSet<string>(pre.Traders, StringComparer.OrdinalIgnoreCase);
+            return items.Where(i => Sellers(i).Any(o => here.Contains(o.Trader))).ToList();
+        }
+
         /// <summary>Everything one trader has in its list (sells and/or buys).</summary>
         public List<TraderOffer> Offers(string trader) =>
             trader != null && offersByTrader.TryGetValue(trader, out var l) ? l : new List<TraderOffer>();
@@ -134,6 +145,7 @@ namespace VoxtaBridge
         /// <summary>Header and block-data facts of every prefab read (for the POI classification); null if unknown.</summary>
         public PoiFacts Facts(string prefab) => prefab != null && prefabFacts.TryGetValue(prefab, out var f) ? f : null;
         public int FactsCount => prefabFacts.Count;
+        public IEnumerable<PoiFacts> AllFacts => prefabFacts.Values;
 
         static readonly Regex TurretName = new Regex(@"(?:Turret|SentryGun)[A-Za-z0-9]*", RegexOptions.Compiled);
         static readonly Regex PoiDialogueName = new Regex(@"POI_[A-Za-z0-9_]+?_Init", RegexOptions.Compiled);
@@ -174,7 +186,8 @@ namespace VoxtaBridge
                 facts.SizeZ = BitConverter.ToInt32(data, 17);
             }
             var headerText = Encoding.GetEncoding(28591).GetString(data, 0, headerLen);
-            facts.TurretTypes = TurretName.Matches(headerText).Cast<Match>().Select(m => m.Value).Distinct().Count();
+            facts.TurretBlocks = TurretName.Matches(headerText).Cast<Match>().Select(m => m.Value).Distinct().ToList();
+            facts.TurretTypes = facts.TurretBlocks.Count;
             facts.Turrets = DeviceGroupCount(data, headerLen, "cpgTurret");
             facts.Sentries = Math.Max(0, DeviceGroupCount(data, headerLen, "cpgSentry"));
             var dialogue = PoiDialogueName.Match(headerText);
@@ -489,6 +502,7 @@ namespace VoxtaBridge
                 var kv = KeyValue(t);
                 if (kv.key == "Abbrev") cur.Abbrev = kv.value;
                 else if (kv.key == "Reputation") cur.Reputation = kv.value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                else if (kv.key == "Unfriendly") cur.Unfriendly = kv.value.Equals("true", StringComparison.OrdinalIgnoreCase);
             }
         }
 
@@ -565,6 +579,17 @@ namespace VoxtaBridge
             if (npc == null || !npc.Reputation) return null;
             if (standings != null && standings.TryGetValue(playerFactionId, out var row) && row.TryGetValue(npc.Id, out var v)) return v;
             return StartStanding(npc.Name);
+        }
+
+        /// <summary>
+        /// Its structures shoot at the player: standing below Neutral, or without reputation the faction's own flag.
+        /// Player factions and unowned structures never count.
+        /// </summary>
+        public bool IsHostile(Dictionary<int, Dictionary<int, int>> standings, int playerFactionId, FactionDef npc)
+        {
+            if (npc == null) return false;
+            var standing = Standing(standings, playerFactionId, npc);
+            return standing is int s ? Tier(s) == "Hated" || Tier(s) == "Unfriendly" : npc.Unfriendly;
         }
 
         /// <summary>Tier names as the Factions screen shows them; limits from the game code (≤ 6000, 12000, 18000, 24000).</summary>

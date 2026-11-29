@@ -16,8 +16,7 @@ public class LiveStateTests
         "health": 500, "healthMax": 500, "oxygen": 450, "oxygenMax": 600, "food": 480, "foodMax": 500,
         "radiation": 0, "radiationMax": 100, "credits": 1200,
         "toolbar": [ { "id": 1, "name": "Pistol", "count": 1, "slot": 0 }, { "id": 2, "name": "PistolAmmo", "count": 120, "slot": 1 } ],
-        "bag": [ { "id": 2, "name": "PistolAmmo", "count": 200, "slot": 0 }, { "id": 3, "name": "OxygenBottleSmall", "count": 4, "slot": 1 } ],
-        "factory": { "blueprint": "Test Corvette", "remainingS": 95 }
+        "bag": [ { "id": 2, "name": "PistolAmmo", "count": 200, "slot": 0 }, { "id": 3, "name": "OxygenBottleSmall", "count": 4, "slot": 1 } ]
       }]},
       "playfields": [{ "name": "Akua", "snapshot": {
         "playfield": "Akua", "type": "Planet", "planetType": "TemperateStarter", "system": "Alpha", "pvp": false,
@@ -70,7 +69,6 @@ public class LiveStateTests
         Assert.Contains("suit oxygen 75%", ctx);
         Assert.Contains("Piloting SV 'Test Corvette'", ctx);
         Assert.Contains("fuel 75%, O2 0%, pentaxid 0%", ctx);
-        Assert.Contains("Factory: building 'Test Corvette', 1m 35s left", ctx);
     }
 
     private static GameState Base => View().State();
@@ -328,16 +326,6 @@ public class LiveStateTests
     {
         Assert.Equal("PlayerJoined", Assert.Single(GameEvents.Diff(null, Base)).Name);
         Assert.Equal("PlayerLeft", Assert.Single(GameEvents.Diff(Base, null)).Name);
-    }
-
-    [Fact]
-    public void Blueprint_ready()
-    {
-        var done = Base with { FactoryRemainingS = 0 };
-
-        var e = Assert.Single(GameEvents.Diff(Base, done));
-        Assert.Equal("BlueprintReady", e.Name);
-        Assert.True(e.Important);
     }
 
     [Fact]

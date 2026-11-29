@@ -168,8 +168,6 @@ namespace VoxtaBridge
                 .Prop("bagStacks", pi.bag?.Length ?? 0).Prop("toolbarStacks", pi.toolbar?.Length ?? 0);
             Items(j, "toolbar", pi.toolbar);
             Items(j, "bag", pi.bag);
-            if (!string.IsNullOrEmpty(pi.bpInFactory))
-                j.Key("factory").Obj().Prop("blueprint", pi.bpInFactory).Prop("remainingS", pi.bpRemainingTime).EndObj();
             var json = j.EndObj().ToString();
             lock (sync)
             {
@@ -213,6 +211,7 @@ namespace VoxtaBridge
                 if (s.StartsWith(MappingPrefix)) { ReceiveMapping(s.Substring(MappingPrefix.Length)); return; }
                 if (s.StartsWith(ReplyPrefix)) { ReceiveReply(s.Substring(ReplyPrefix.Length)); return; }
                 if (s.StartsWith(BoxesPrefix)) { ReceiveBoxes(s.Substring(BoxesPrefix.Length)); return; }
+                if (s.StartsWith(ThreatPrefix)) { ReceiveThreatPositions(s.Substring(ThreatPrefix.Length)); return; }
                 if (!s.StartsWith(PacketPrefix)) return; // packet of another mod
                 lock (sync)
                 {
@@ -394,6 +393,7 @@ namespace VoxtaBridge
                 if (tradeMissions != null && online.Count > 0) WriteQuestStatus(j, online); // global.db reads: outside the lock
                 if (online.Count > 0) WriteLive(j, online);
                 WriteChat(j, online);
+                WriteThreats(j);
                 lock (sync)
                 {
                     j.Key("players").Raw(playersJson);
@@ -505,6 +505,7 @@ namespace VoxtaBridge
                 try { TrackNewStructures(pf); } catch (Exception e) { Log($"new structures for {pf.Name} failed: {e.Message}"); }
                 SendSnapshot(pf);
                 try { SendBoxes(pf); } catch (Exception e) { Log($"boxes for {pf.Name} failed: {e.Message}"); }
+                try { SendThreatPositions(pf); } catch (Exception e) { Log($"threat positions for {pf.Name} failed: {e.Message}"); }
                 try { ProbeNpcs(pf); } catch (Exception e) { Log($"probe npcs: {e.Message}"); }
                 try { ProbeControl(pf); } catch (Exception e) { Log($"probe control: {e.Message}"); }
                 try { ProbeNewStructures(pf); } catch (Exception e) { Log($"probe new structures: {e.Message}"); }

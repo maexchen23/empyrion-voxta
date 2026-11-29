@@ -1176,6 +1176,7 @@ public sealed class EmpyrionChatAugmentationInstance(
                                 logger.LogDebug("Empyrion site cargo check failed: {Message}", exc.Message);
                             }
                     if (await ItemsReadyAsync(state, live.Events, ct) is { } itemsReady) events.Add(itemsReady);
+                    events = _sightings.Process(previous, state, events, firstPoll, await SightingReachAsync(state, ct), DateTimeOffset.UtcNow, live.Events);
                     if (events.Count > 0) lastSpoken = await DeliverAsync(events, lastSpoken, ct);
                 }
 
@@ -1269,16 +1270,16 @@ public sealed class EmpyrionChatAugmentationInstance(
     }
 
     /// <summary>
-    /// Important events (at most one spoken reaction per cooldown) go in as a secret and trigger a reply;
-    /// the rest go in as a note the character sees but does not have to answer.
+    /// Important events (at most one spoken reaction per cooldown, urgent ones regardless) go in as a secret and trigger
+    /// a reply; the rest go in as a note the character sees but does not have to answer.
     /// </summary>
     private async Task<DateTimeOffset> DeliverAsync(List<GameEvent> events, DateTimeOffset lastSpoken, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var important = events.Where(e => e.Important).ToList();
-        var speak = important.Count > 0 && now - lastSpoken >= live.ReactionCooldown;
+        var important = GameEvents.ToSpeak(events, now - lastSpoken >= live.ReactionCooldown);
+        var speak = important.Count > 0;
 
-        foreach (var e in events.Where(e => !speak || !e.Important))
+        foreach (var e in events.Where(e => !important.Contains(e)))
         {
             logger.LogInformation("Empyrion event (silent): {Event}: {Text}", e.Name, e.Description);
             await session.SendNoteAsync($"[Empyrion: {e.Name}] {e.Description}", cancellationToken: ct);
@@ -1295,6 +1296,45 @@ public sealed class EmpyrionChatAugmentationInstance(
 
     /// <summary>Fight chapter id → the player's destroyed-core count when it started (to count this fight's kills).</summary>
     private readonly Dictionary<string, int> _fightBaselines = new();
+
+    private readonly SightingAnnouncer _sightings = new();
+    private readonly Dictionary<string, (DateTime At, int Total)> _sightingReach = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// How much of the items a new seller offers is in reach (inventory, ship, own structures nearby), searched at most
+    /// every 30 s per item and playfield. Items the search fails for are left out.
+    /// </summary>
+    private async Task<Dictionary<string, int>> SightingReachAsync(GameState? state, CancellationToken ct)
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var need in _sightings.ToCount(state))
+        {
+            var key = $"{state!.Playfield}|{need.Item}";
+            if (!_sightingReach.TryGetValue(key, out var known) || DateTime.UtcNow - known.At >= ReachCheckEvery)
+            {
+                if (await InReachAsync(need, ct) is not { } total) continue;
+                _sightingReach[key] = known = (DateTime.UtcNow, total);
+            }
+            result[need.Item] = known.Total;
+        }
+        return result;
+    }
+
+    /// <summary>The amount of one mission item in reach (the scope of empyrion_find_item); null when the search fails.</summary>
+    private async Task<int?> InReachAsync(MissionNeed need, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = await client.FindAsync(need.Name, steamId, ct);
+            if (!(doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)) return null;
+            return items.EnumerateArray().Where(i => i.TryGetProperty("name", out var nm) && string.Equals(nm.GetString(), need.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(i => i.TryGetProperty("total", out var t) ? t.GetInt32() : 0).DefaultIfEmpty(0).Max();
+        }
+        catch (Exception exc) when (exc is BridgeException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     private static readonly TimeSpan ReachCheckEvery = TimeSpan.FromSeconds(30);
     private DateTime _reachCheckedAt = DateTime.MinValue;
@@ -1321,20 +1361,8 @@ public sealed class EmpyrionChatAugmentationInstance(
         foreach (var (need, have) in progress)
         {
             if (have >= need.Count) { rows.Add((need, have, have)); continue; }
-            try
-            {
-                using var doc = await client.FindAsync(need.Name, steamId, ct);
-                var total = doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array
-                    ? items.EnumerateArray().Where(i => i.TryGetProperty("name", out var nm) && string.Equals(nm.GetString(), need.Name, StringComparison.OrdinalIgnoreCase))
-                        .Select(i => i.TryGetProperty("total", out var t) ? t.GetInt32() : 0).DefaultIfEmpty(0).Max()
-                    : 0;
-                if (total < need.Count) return null; // something is missing: no need to search the rest
-                rows.Add((need, have, Math.Max(total, have)));
-            }
-            catch (Exception exc) when (exc is BridgeException or JsonException or KeyNotFoundException or InvalidOperationException)
-            {
-                return null; // unknown this time
-            }
+            if (await InReachAsync(need, ct) is not { } total || total < need.Count) return null; // missing or unknown: no need to search the rest
+            rows.Add((need, have, Math.Max(total, have)));
         }
         var ev = GameEvents.ItemsReady(line, rows, config);
         if (ev != null) _itemsReadyFor = line;

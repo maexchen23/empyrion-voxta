@@ -334,7 +334,7 @@ namespace VoxtaBridge
 
         /// <summary>
         /// The local player's game object has the method the client uses to report itself to a server: PlayerInfo (),
-        /// the same data API1's Player_Info gives the dedi, blueprint factory included. Found by shape (the only
+        /// the same data API1's Player_Info gives the dedi. Found by shape (the only
         /// parameterless method returning PlayerInfo); null when absent or ambiguous (then <see cref="SpPlayerInfo"/>
         /// builds it from ModApi v2).
         /// </summary>

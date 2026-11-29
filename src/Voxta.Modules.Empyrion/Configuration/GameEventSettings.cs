@@ -32,6 +32,8 @@ public static class GameEventSettings
         new("took_controls", "Took the pilot seat", Silent),
         new("left_pilot_seat", "Left the pilot seat", Silent),
         new("shield_down", "Ship shield went down", On),
+        new("drone_warning", "Hostile drones approaching (warns at once, without the reaction cooldown)", On),
+        new("turret_warning", "Approaching hostile turrets (warns at once, without the reaction cooldown)", On),
         new("new_structure", "New ship or base spawned from a blueprint", On),
         new("starter_placed", "Starter block placed (new base or vessel)", On),
         new("new_factory_mission", "New factory mission", On),
@@ -40,6 +42,7 @@ public static class GameEventSettings
         new("trader_mission_done", "Trader mission handed in", Off),
         new("pursued_mission_done", "Pursued mission done", On),
         new("pursued_items_ready", "Pursued mission: all items in reach", On),
+        new("wanted_sighting", "Pursued mission: a seller or the hand-in point shows up on the scanner", On),
         new("new_mining_contract", "New mining contract", Silent),
         new("mining_site_job", "Job broadcast at a mining site (on arrival)", On),
         new("sector_briefing", "Sector report (first visit of special sectors)", On),
@@ -49,7 +52,6 @@ public static class GameEventSettings
         new("job_done", "Job done", Silent),
         new("help_call", "Call for help on the local channel (on arrival)", On),
         new("mining_contract_done", "Mining contract handed in", Silent),
-        new("blueprint_ready", "Factory blueprint ready", On),
     ];
 
     /// <summary>Vitals and tanks. Health "empty" (0 %) is the player's death.</summary>

@@ -34,6 +34,9 @@
         <Compile Include="..\..\src\VoxtaBridge.Mod\PdaFights.cs" Link="PdaFights.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\LiveBoxes.cs" Link="LiveBoxes.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\ChatText.cs" Link="ChatText.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\TurretRanges.cs" Link="TurretRanges.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\ThreatRules.cs" Link="ThreatRules.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\DroneRules.cs" Link="DroneRules.cs" />
     </ItemGroup>
 
     <ItemGroup>

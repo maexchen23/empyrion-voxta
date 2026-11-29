@@ -81,8 +81,26 @@ public sealed record ContractOffer(string Key, long Value, string? Where);
 public sealed record NewStructure(int Id, string Name, string Type, string Kind, string? Blueprint);
 
 /// <summary>Compact game state of one player, taken from one bridge poll.</summary>
+/// <summary>A new warning about hostile turrets (the bridge lists each for half a minute, keyed once).</summary>
+/// <param name="Drones">Above 0: this many hostile drones near the player instead of turrets (only faction and distance then).</param>
+public sealed record ThreatInfo(string Key, string Name, string Faction, bool Vessel, int Distance, int Range, int EtaS, int Others, int Drones = 0);
+
+/// <summary>A discovered POI on the player's playfield that matters for the pursued mission.</summary>
+/// <param name="Key">Mission and POI: announced once.</param>
+/// <param name="Sells">Internal names of mission items its traders sell (empty for the hand-in point).</param>
+/// <param name="Locked">Why its traders don't trade with the player yet, or null.</param>
+public sealed record Sighting(string Key, string Poi, string? Faction, bool HandIn, IReadOnlyList<string> Sells, string? Locked);
+
 public sealed record GameState
 {
+    /// <summary>Places for the pursued mission on this playfield (null = not known this poll).</summary>
+    public IReadOnlyList<Sighting>? Sightings { get; init; }
+    /// <summary>The playfield the sightings are for: it can lag behind <see cref="Playfield"/> right after arriving.</summary>
+    public string? SightingsPlayfield { get; init; }
+
+    /// <summary>Turret warnings of the last half minute.</summary>
+    public IReadOnlyList<ThreatInfo> Threats { get; init; } = [];
+
     public string? Player { get; init; }
     public string? Playfield { get; init; }
     public string? PlayfieldType { get; init; }
@@ -162,8 +180,6 @@ public sealed record GameState
     /// <summary>Blocks the player destroyed, by block name, cumulative on their playfield server (null = none reported).</summary>
     public IReadOnlyDictionary<string, int>? DestroyedBlocks { get; init; }
 
-    public string? FactoryBlueprint { get; init; }
-    public double? FactoryRemainingS { get; init; }
 
     public bool InShip => ShipName != null && !Standing;
 
@@ -255,11 +271,6 @@ public sealed record GameState
         if (Sector?.Scan is { Done: false, Gated: null } scan)
             sb.AppendLine($"Exploration site, not scanned yet: the ship's scanning table resolves the anomalies with {scan.ProbeName}" +
                           $"{(scan.CountText is { } n ? $" ({n} needed)" : "")}.");
-
-        if (FactoryBlueprint != null)
-            sb.AppendLine(FactoryRemainingS is > 0
-                ? $"Factory: building '{FactoryBlueprint}', {FormatDuration(FactoryRemainingS.Value)} left"
-                : $"Factory: '{FactoryBlueprint}' is ready");
 
         sb.Append("Use the empyrion_* tools for details (cargo, inventory).");
         return sb.ToString();

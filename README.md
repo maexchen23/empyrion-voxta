@@ -31,6 +31,11 @@ switches your ships on her own when you set a watch, all through the bridge. Mor
   have 500 rounds".
 - **Trading**: where to buy an item (known sellers, planets and stars where such a trader can be), what a trading place
   sells or buys, cheap or overpriced.
+- **Mission sightings**: says when a seller of something the pursued mission still needs, or its hand-in point, is on
+  the scanner.
+- **Drone warnings**: "4 drones approaching!" when hostile drones show up.
+- **Turret warnings**: an unprompted call-out when the current course leads into the gun range of a hostile base or
+  patrol vessel.
 - **Points of interest**: what is around, faction standing, turrets, which places are dangerous, info terminals,
   planet descriptions.
 - **Trader missions**: remembers the missions factories and shops gave you (the game doesn't track them), what they

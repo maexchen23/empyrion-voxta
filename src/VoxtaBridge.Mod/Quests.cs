@@ -539,7 +539,7 @@ namespace VoxtaBridge
         static void WriteQuestStatus(Json j, IEnumerable<DediPlayer> online)
         {
             var save = SaveGameDir();
-            var rows = new List<(string steamId, string pursuing, string missions, string offers, string sites, string sector)>();
+            var rows = new List<(string steamId, string pursuing, string missions, string offers, string sites, string sector, string sightings)>();
             foreach (var p in online)
             {
                 if (p.SteamId == null) continue;
@@ -554,7 +554,7 @@ namespace VoxtaBridge
                 }
                 if (!fresh && save != null)
                 {
-                    string pursuing = null, missions, offers = null, sites = null, sector = null;
+                    string pursuing = null, missions, offers = null, sites = null, sector = null, sightings = null;
                     try
                     {
                         var state = PursuedPoi(p.SteamId);
@@ -572,6 +572,9 @@ namespace VoxtaBridge
                                 if (q.Mission.Mission is TradeMission m && !done) WriteNeeds(o, m);
                             }
                             pursuing = o.EndObj().ToString();
+                            if (q != null && (q.Mission.Status == "open" || q.Mission.Status == "locked"))
+                                try { sightings = ReadSightings(Path.Combine(save, "global.db"), p, q, quests); }
+                                catch (Exception e) { Log($"sightings: {e.Message}"); }
                         }
                         var mj = new Json().Arr();
                         foreach (var q in quests.Where(x => x.Mission.Status == "open"))
@@ -594,14 +597,14 @@ namespace VoxtaBridge
                         pursuing = PursuedPoi(p.SteamId) == null ? null : new Json().Obj().Prop("status", "error").Prop("line", "global.db: " + e.Message).EndObj().ToString();
                         missions = null; // unknown: the module keeps its last list, so nothing reads as new
                     }
-                    cached = (DateTime.UtcNow, (pursuing ?? "") + "\u0001" + (missions ?? "") + "\u0001" + (offers ?? "") + "\u0001" + (sites ?? "") + "\u0001" + (sector ?? ""));
+                    cached = (DateTime.UtcNow, (pursuing ?? "") + "\u0001" + (missions ?? "") + "\u0001" + (offers ?? "") + "\u0001" + (sites ?? "") + "\u0001" + (sector ?? "") + "\u0001" + (sightings ?? ""));
                     lock (pursuedQuests) pursuedCache[p.SteamId] = cached;
                 }
                 if (cached.json == null) continue;
                 var parts = cached.json.Split('\u0001');
                 rows.Add((p.SteamId, parts[0].Length > 0 ? parts[0] : null, parts.Length > 1 && parts[1].Length > 0 ? parts[1] : null,
                     parts.Length > 2 && parts[2].Length > 0 ? parts[2] : null, parts.Length > 3 && parts[3].Length > 0 ? parts[3] : null,
-                    parts.Length > 4 && parts[4].Length > 0 ? parts[4] : null));
+                    parts.Length > 4 && parts[4].Length > 0 ? parts[4] : null, parts.Length > 5 && parts[5].Length > 0 ? parts[5] : null));
             }
             j.Key("pursuing").Obj();
             foreach (var r in rows.Where(r => r.pursuing != null)) j.Key(r.steamId).Raw(r.pursuing);
@@ -610,6 +613,9 @@ namespace VoxtaBridge
             foreach (var r in rows.Where(r => r.missions != null)) j.Key(r.steamId).Raw(r.missions);
             j.EndObj();
             if (GameTimeSeconds() is long gameNow) j.Prop("gameTimeS", gameNow);
+            j.Key("sightings").Obj();
+            foreach (var r in rows.Where(r => r.sightings != null)) j.Key(r.steamId).Raw(r.sightings);
+            j.EndObj();
             j.Key("sector").Obj();
             foreach (var r in rows.Where(r => r.sector != null)) j.Key(r.steamId).Raw(r.sector);
             j.EndObj();

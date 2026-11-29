@@ -26,6 +26,24 @@ namespace VoxtaBridge
         /// <summary>A star is suggested when its class gives at least this chance of a matching place.</summary>
         const double MinStarChance = 0.25;
 
+        /// <summary>Turret block and weapon ranges for the warnings: the base game first, then the scenario over it.</summary>
+        static void LoadTurretRanges(string content, string scenario)
+        {
+            var ranges = new TurretRanges();
+            foreach (var root in new[] { content, scenario })
+            {
+                if (string.IsNullOrEmpty(root)) continue;
+                foreach (var dir in new[] { Path.Combine(root, "Configuration"), Path.Combine(root, "Content", "Configuration") })
+                {
+                    var blocks = Path.Combine(dir, "BlocksConfig.ecf");
+                    if (File.Exists(blocks)) using (var r = new StreamReader(blocks)) ranges.LoadBlocks(r);
+                    var items = Path.Combine(dir, "ItemsConfig.ecf");
+                    if (File.Exists(items)) using (var r = new StreamReader(items)) ranges.LoadItems(r);
+                }
+            }
+            turretRanges = ranges;
+        }
+
         /// <summary>Background thread on the dedi: trader config, factions, playfields, prefabs.</summary>
         static void LoadTraderIndex(string content, string scenario)
         {
@@ -45,6 +63,9 @@ namespace VoxtaBridge
                     }
                     return null;
                 }
+                try { LoadTurretRanges(content, scenario); }
+                catch (Exception e) { Log($"turret ranges: {e.Message}"); }
+
                 var traders = Cfg("TraderNPCConfig.ecf");
                 if (traders == null) { Log("traders: no TraderNPCConfig.ecf found, where-to-buy is off"); return; }
                 using (var r = new StreamReader(traders)) idx.LoadTraderConfig(r);
@@ -140,6 +161,13 @@ namespace VoxtaBridge
                     }
                 }
                 traderIndex = idx;
+                if (turretRanges is TurretRanges tr)
+                {
+                    var armed = idx.AllFacts.Count(f => tr.Longest(f.TurretBlocks, false) != null);
+                    string Reach(string prefab) => idx.Facts(prefab) is PoiFacts f && tr.Longest(f.TurretBlocks, false) is double a
+                        ? $"{a}/{tr.Longest(f.TurretBlocks, true)} m" : "none";
+                    Log($"turret ranges (planet/space): {armed} of {idx.FactsCount} prefabs armed; Sector Command {Reach("R2BA_SectorCommandT5")}, Zirax destroyer {Reach("R2OPV_ZiraxDestroyer01")}");
+                }
                 if (tradeMissions is TradeMissions tmj)
                 {
                     var jobStarts = new HashSet<string>(tmj.Families.Where(f => f.Job).Select(f => f.Start), StringComparer.Ordinal);

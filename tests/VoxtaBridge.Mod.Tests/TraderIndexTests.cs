@@ -69,6 +69,15 @@ public class TraderIndexTests(ITestOutputHelper output)
                   CountMinMax: [ 1, 2 ]
         """;
 
+    [Fact]
+    public void Sold_at_a_prefab_only_counts_what_its_traders_sell()
+    {
+        var idx = Index();
+        idx.AddPrefab("Powerplant", Prefab("R2FactoryPolaris3", "Fusion Powerplant", "ManufacturingPower"));
+        Assert.Equal(["ReactorCore"], idx.SoldAt("Powerplant", ["ReactorCore", "Electronics", "Unknown"]));
+        Assert.Empty(idx.SoldAt("NoSuchPrefab", ["ReactorCore"]));
+    }
+
     static TraderIndex Index()
     {
         var idx = new TraderIndex();

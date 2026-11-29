@@ -8,7 +8,11 @@ namespace Voxta.Modules.Empyrion.Bridge;
 /// <param name="Important">True: the character should react out loud. False: it only needs to know.</param>
 /// <param name="MissionKey">For new-mission events: the mission, so the description can be completed (what is in reach).</param>
 /// <param name="Id">The settings id (e.g. <c>fuel_low</c>) the hidden watches match on.</param>
-public sealed record GameEvent(string Name, string Description, bool Important, string? MissionKey = null, string? Id = null);
+public sealed record GameEvent(string Name, string Description, bool Important, string? MissionKey = null, string? Id = null)
+{
+    /// <summary>A warning that is worthless later: spoken without waiting for the reaction cooldown.</summary>
+    public bool Urgent { get; init; }
+}
 
 /// <summary>
 /// Smooths over two gaps in the game's "which ship is the player in":
@@ -87,6 +91,10 @@ public static class GameEvents
         return new GameEvent("PursuedItemsReady", text, mode == GameEventSettings.On, Id: "pursued_items_ready");
     }
 
+    /// <summary>What gets spoken of this poll's events: the important ones once the cooldown is over, urgent ones always.</summary>
+    public static List<GameEvent> ToSpeak(IReadOnlyList<GameEvent> events, bool cooledDown) =>
+        events.Where(e => e.Important && (cooledDown || e.Urgent)).ToList();
+
     public static List<GameEvent> Diff(GameState? prev, GameState? next, bool firstPoll = false, GameEventConfig? config = null)
     {
         config ??= GameEventConfig.Default;
@@ -109,6 +117,8 @@ public static class GameEvents
             return events;
         }
         if (prev == null || next == null) return events;
+
+        ThreatEvents(prev, next, config, events);
 
         if (prev.Playfield != next.Playfield && next.Playfield != null)
         {
@@ -284,11 +294,37 @@ public static class GameEvents
                 events.Add(new("StarterPlaced", $"A starter block for a new {TypeWord(n.Type)} was placed ('{n.Name}').", true, Id: "starter_placed"));
         }
 
-        if (prev.FactoryBlueprint == next.FactoryBlueprint && next.FactoryBlueprint != null
-            && prev.FactoryRemainingS is > 0 && next.FactoryRemainingS is <= 0)
-            events.Add(new("BlueprintReady", $"The factory finished '{next.FactoryBlueprint}'; it can be spawned now.", true, Id: "blueprint_ready"));
-
         return events;
+    }
+
+    /// <summary>New turret warnings from the bridge.</summary>
+    private static void ThreatEvents(GameState prev, GameState next, GameEventConfig config, List<GameEvent> events)
+    {
+        static string N(int v) => v.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        var known = prev.Threats.Select(t => t.Key).ToHashSet();
+        var speak = config.ModeOf("turret_warning") == GameEventSettings.On;
+        var speakDrones = config.ModeOf("drone_warning") == GameEventSettings.On;
+        foreach (var t in next.Threats.Where(t => !known.Contains(t.Key)))
+        {
+            if (t.Drones > 0)
+            {
+                var drones = t.Drones == 1 ? "1 drone" : $"{t.Drones} drones";
+                events.Add(new("DroneWarning",
+                    $"{drones} of the hostile faction {t.Faction} approaching, the nearest {N(t.Distance)} m away." +
+                    (speakDrones ? $" Call it out at once, very briefly, like \"{drones} approaching!\"." : ""),
+                    speakDrones, Id: "drone_warning") { Urgent = true });
+                continue;
+            }
+            var what = $"the hostile {t.Faction} {(t.Vessel ? "vessel" : "structure")} '{t.Name}'";
+            if (t.Others > 0) what += $" (and {t.Others} more armed structures of that base around it)";
+            var when = t.EtaS <= 0
+                ? $"The player is within reach of the turrets of {what}"
+                : $"On the current course the player is within reach of the turrets of {what} in about {t.EtaS} seconds";
+            events.Add(new("TurretWarning",
+                $"{when}: {N(t.Distance)} m away now, longest turret range about {N(t.Range)} m." +
+                (speak ? " Warn the player at once in one short sentence; if they said they are attacking it, just confirm they are closing in." : ""),
+                speak, Id: "turret_warning") { Urgent = true });
+        }
     }
 
     /// <summary>"base", "capital vessel (CV)", … for an entity type BA/CV/SV/HV.</summary>
