@@ -175,6 +175,7 @@ namespace VoxtaBridge
                 legacyPos[pi.entityId] = (pi.playfield, DateTime.UtcNow, pi.pos.x, pi.pos.y, pi.pos.z);
             }
             RecordTokens(pi);
+            CombatPlayerInfo(pi);
             ProbeKills(pi);
         }
 
@@ -212,6 +213,7 @@ namespace VoxtaBridge
                 if (s.StartsWith(ReplyPrefix)) { ReceiveReply(s.Substring(ReplyPrefix.Length)); return; }
                 if (s.StartsWith(BoxesPrefix)) { ReceiveBoxes(s.Substring(BoxesPrefix.Length)); return; }
                 if (s.StartsWith(ThreatPrefix)) { ReceiveThreatPositions(s.Substring(ThreatPrefix.Length)); return; }
+                if (s.StartsWith(CombatPrefix)) { ReceiveCombat(s.Substring(CombatPrefix.Length)); return; }
                 if (!s.StartsWith(PacketPrefix)) return; // packet of another mod
                 lock (sync)
                 {
@@ -309,6 +311,9 @@ namespace VoxtaBridge
                 if (path == "/structure") return HandleStructureInfo(body);
                 if (path == "/devices") return HandleDevices(body);
                 if (path == "/active") return HandleSetActive(body);
+                if (path == "/status-effect") return HandleStatusEffect(body);
+                if (path == "/use-item") return HandleUseItem(body);
+                if (path == "/auto-heal") return HandleAutoHeal(body);
                 if (path == "/system") return HandleSystem(body);
                 if (path == "/poi-trade") return HandlePoiTrade(body);
                 if (path == "/poi-terminal") return HandlePoiTerminal(body);
@@ -394,6 +399,7 @@ namespace VoxtaBridge
                 if (online.Count > 0) WriteLive(j, online);
                 WriteChat(j, online);
                 WriteThreats(j);
+                WriteCombat(j);
                 lock (sync)
                 {
                     j.Key("players").Raw(playersJson);
@@ -452,6 +458,7 @@ namespace VoxtaBridge
             api.Application.Update += OnUpdate;
             ProbeHook();
             FightHook();
+            CombatHook();
         }
 
         static void OnUpdate()
@@ -490,10 +497,11 @@ namespace VoxtaBridge
             ProcessPfInbox(); // every tick
             SampleHits(now);
             ProcessMarkerRemovals();
-            if (now < nextSnapshot) return;
-            nextSnapshot = now.AddMilliseconds(2000);
             List<IPlayfield> loaded;
             lock (playfields) loaded = playfields.ToList();
+            try { StartRequestedBossScans(loaded); BossScanStep(loaded); } catch (Exception e) { Log($"boss scan: {e.Message}"); }
+            if (now < nextSnapshot) return;
+            nextSnapshot = now.AddMilliseconds(2000);
             // Resend the mapping now and then, so a restarted dedi gets it again (in single player both share it already).
             if (loaded.Count > 0 && now >= nextMappingSend && !spActive)
             {
@@ -506,6 +514,7 @@ namespace VoxtaBridge
                 SendSnapshot(pf);
                 try { SendBoxes(pf); } catch (Exception e) { Log($"boxes for {pf.Name} failed: {e.Message}"); }
                 try { SendThreatPositions(pf); } catch (Exception e) { Log($"threat positions for {pf.Name} failed: {e.Message}"); }
+                try { SendCombat(pf); } catch (Exception e) { Log($"combat for {pf.Name} failed: {e.Message}"); }
                 try { ProbeNpcs(pf); } catch (Exception e) { Log($"probe npcs: {e.Message}"); }
                 try { ProbeControl(pf); } catch (Exception e) { Log($"probe control: {e.Message}"); }
                 try { ProbeNewStructures(pf); } catch (Exception e) { Log($"probe new structures: {e.Message}"); }

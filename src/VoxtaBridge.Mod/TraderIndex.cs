@@ -147,7 +147,7 @@ namespace VoxtaBridge
         public int FactsCount => prefabFacts.Count;
         public IEnumerable<PoiFacts> AllFacts => prefabFacts.Values;
 
-        static readonly Regex TurretName = new Regex(@"(?:Turret|SentryGun)[A-Za-z0-9]*", RegexOptions.Compiled);
+        static readonly Regex TurretName = new Regex(@"(?<![A-Za-z])(?:Turret|SentryGun)[A-Za-z0-9]*", RegexOptions.Compiled);
         static readonly Regex PoiDialogueName = new Regex(@"POI_[A-Za-z0-9_]+?_Init", RegexOptions.Compiled);
         Regex watchRegex;
 
@@ -186,15 +186,54 @@ namespace VoxtaBridge
                 facts.SizeZ = BitConverter.ToInt32(data, 17);
             }
             var headerText = Encoding.GetEncoding(28591).GetString(data, 0, headerLen);
-            facts.TurretBlocks = TurretName.Matches(headerText).Cast<Match>().Select(m => m.Value).Distinct().ToList();
+            facts.TurretBlocks = TurretBlockNames(data, headerLen);
+            // no block table found (unexpected format): the old text match, but not inside a longer name
+            if (facts.TurretBlocks.Count == 0)
+                facts.TurretBlocks = TurretName.Matches(headerText).Cast<Match>().Select(m => m.Value).Distinct().ToList();
             facts.TurretTypes = facts.TurretBlocks.Count;
             facts.Turrets = DeviceGroupCount(data, headerLen, "cpgTurret");
             facts.Sentries = Math.Max(0, DeviceGroupCount(data, headerLen, "cpgSentry"));
             var dialogue = PoiDialogueName.Match(headerText);
             if (dialogue.Success) facts.PoiDialogue = dialogue.Value;
             facts.HasGin = headerText.IndexOf("GIN_Console", StringComparison.Ordinal) >= 0;
+            facts.BossBlocks = BossBlockNames(data, headerLen);
             return facts;
         }
+
+        /// <summary>
+        /// Boss block types from the header's block table (entries "length byte, name, uint16 id"): names ending in
+        /// "Boss" whose length byte matches, so stray text doesn't count.
+        /// </summary>
+        public static List<string> BossBlockNames(byte[] data, int headerLen) =>
+            BlockTableNames(data, headerLen, name => name.EndsWith("Boss", StringComparison.Ordinal));
+
+        /// <summary>
+        /// Turret and sentry gun block types from the header's block table, exact names. A plain text match would read
+        /// decoration like <c>BrokenTurretAlien</c> as <c>TurretAlien…</c> (a real turret, 650 m) and pick up id bytes
+        /// after the name. Names may carry a prefix (<c>Eden_TurretTorpedo</c>); whether a block really shoots is left to
+        /// <see cref="TurretRanges"/> (decoration has no weapon).
+        /// </summary>
+        public static List<string> TurretBlockNames(byte[] data, int headerLen) =>
+            BlockTableNames(data, headerLen, name => !name.StartsWith("cpg", StringComparison.Ordinal)
+                && (name.IndexOf("Turret", StringComparison.Ordinal) >= 0 || name.IndexOf("SentryGun", StringComparison.Ordinal) >= 0));
+
+        /// <summary>Block table entries ("length byte, name, uint16 id") whose name passes the filter, in order, once each.</summary>
+        static List<string> BlockTableNames(byte[] data, int headerLen, Func<string, bool> wanted)
+        {
+            var found = new List<string>();
+            var end = Math.Min(headerLen, data.Length);
+            for (var i = 0; i + 5 < end; i++)
+            {
+                int n = data[i];
+                if (n < 5 || n > 48 || i + 1 + n + 2 > end) continue;
+                var name = Encoding.ASCII.GetString(data, i + 1, n);
+                if (!BlockNameChars.IsMatch(name) || !wanted(name)) continue;
+                if (!found.Contains(name)) found.Add(name);
+            }
+            return found;
+        }
+
+        static readonly Regex BlockNameChars = new Regex(@"^[A-Za-z][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
         public PrefabTraders AddPrefab(string prefabName, byte[] data)
         {

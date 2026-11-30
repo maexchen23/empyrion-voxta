@@ -15,7 +15,8 @@ namespace Voxta.Modules.Empyrion.ChatAugmentations;
 /// <param name="VcSuffix">Name suffix of the crafting container.</param>
 public sealed record LiveSettings(bool LiveContext, bool Reactions, TimeSpan PollInterval, TimeSpan ReactionCooldown, string VcSuffix = "VC",
     GameEventConfig? Events = null, bool GameChat = true, bool GameChatMirror = false,
-    string GameChatChannelsMp = GameChatChannels.DefaultMultiplayer, string GameChatChannelsSp = GameChatChannels.DefaultSinglePlayer);
+    string GameChatChannelsMp = GameChatChannels.DefaultMultiplayer, string GameChatChannelsSp = GameChatChannels.DefaultSinglePlayer,
+    bool AutoHeal = false, int AutoHealPercent = 50);
 
 public sealed class EmpyrionChatAugmentationInstance(
     IChatSessionChatAugmentationApi session,
@@ -30,6 +31,7 @@ public sealed class EmpyrionChatAugmentationInstance(
 {
     private const string FilterArg = "filter";
     private const string ItemArg = "item";
+    private const string ForArg = "for";
     private const string AmountArg = "amount";
     private const string ToArg = "to";
     private const string FromArg = "from";
@@ -477,6 +479,35 @@ public sealed class EmpyrionChatAugmentationInstance(
                 Display = ToolDisplayMode.Pill,
             },
             new ChatTool(
+                EmpyrionConstants.UseItemTool,
+                "Use one item from the player's own inventory (bag or toolbar) for them, through the suit's systems, as if they used " +
+                "it: a med item (bandages, pills, kits: cures what it cures, heals what it heals), food or a drink (its buff). " +
+                "Either name the item, or say what it is for: an affliction (e.g. 'Infected Wound') or 'health'; you then get the " +
+                "cheapest item that cures it, or the healing item that brings health back to about 80 %. Rare, expensive items " +
+                "(e.g. Emergency Life Support) are only used when the player names them. Items elsewhere must be moved into the " +
+                "inventory first (empyrion_transfer_items) or crafted. Only when the player wants it: asked now, agreed, or told you " +
+                "earlier how to handle such cases (players often keep a light affliction for a while during a fight).",
+                ChatToolSchema.FromArguments([
+                    new FunctionArgumentDefinition
+                    {
+                        Name = ItemArg, Type = FunctionArgumentType.String, Required = false,
+                        Description = "The item to use, by name, e.g. 'Bandages' or 'Dino Stew Royal'. Leave out to let the right one be picked.",
+                    },
+                    new FunctionArgumentDefinition
+                    {
+                        Name = ForArg, Type = FunctionArgumentType.String, Required = false,
+                        Description = "What it is for when no item is named: an affliction the player has (e.g. 'Open Wound'), or 'health'.",
+                    },
+                ]),
+                EmpyrionConstants.ContextKey)
+            {
+                AugmentationKey = EmpyrionConstants.AugmentationKey,
+                ChatStyles = chatStyles,
+                Enabled = isToolSelected(EmpyrionConstants.UseItemTool),
+                Permission = ToolPermissionClass.Act,
+                Display = ToolDisplayMode.Card,
+            },
+            new ChatTool(
                 EmpyrionConstants.TransferItemsTool,
                 "Move items between containers in reach (ship, carrier, docked ships, own structures in range) and the player's " +
                 "own inventory. Use the container labels from empyrion_get_current_ship; use 'player' (or 'bag' / 'toolbar') for " +
@@ -665,6 +696,9 @@ public sealed class EmpyrionChatAugmentationInstance(
         }
         if (name == EmpyrionConstants.WatchTool)
             return WatchTool(arguments);
+        if (name == EmpyrionConstants.UseItemTool)
+            return await BridgeCallAsync(() => client.UseItemAsync(GetString(arguments, ItemArg), GetString(arguments, ForArg), steamId, cancellationToken),
+                GameView.UseItemResult);
         if (name == EmpyrionConstants.FindShipControlsTool)
         {
             if (GetString(arguments, QueryArg) is not { Length: > 0 } controlQuery)
@@ -1077,12 +1111,15 @@ public sealed class EmpyrionChatAugmentationInstance(
         var bridgeDown = false;
         string? lastContext = null;
         var lastSpoken = DateTimeOffset.MinValue;
+        string? reportPoi = null;
+        var reportedKills = 0;
         string? nearby = null, nearbyPlayfield = null;
         var warpSmoother = new WarpSmoother();
         var gameChat = new GameChatFilter(null);
         var nearbyAt = DateTimeOffset.MinValue;
         var watchStates = new Dictionary<string, (string kind, string state, string ship)>();
         var watchFired = new Dictionary<int, DateTimeOffset>();
+        var autoHealSent = DateTimeOffset.MinValue;
 
         while (!ct.IsCancellationRequested)
         {
@@ -1105,6 +1142,13 @@ public sealed class EmpyrionChatAugmentationInstance(
                                     state.DestroyedBlocks is { } db ? string.Join(", ", db.Select(kv => $"{kv.Key} {kv.Value}")) : "none");
                     }
                     context = state?.ToContext() ?? $"[ EMPYRION ] {error}";
+                    // the auto-heal setting lives in the bridge for 10 minutes: repeat it every minute (also when off, to switch it off)
+                    if (view?.SteamId is { } healPlayer && DateTimeOffset.UtcNow - autoHealSent > TimeSpan.FromMinutes(1))
+                    {
+                        autoHealSent = DateTimeOffset.UtcNow;
+                        try { using var _ = await client.AutoHealAsync(live.AutoHeal && isToolSelected(EmpyrionConstants.UseItemTool), live.AutoHealPercent, healPlayer, ct); }
+                        catch (Exception exc) when (exc is not OperationCanceledException) { logger.LogDebug(exc, "Empyrion auto-heal setting not sent"); }
+                    }
                     if (live.GameChat && view?.SteamId is { } chatPlayer)
                     {
                         var mode = doc.RootElement.TryGetProperty("mode", out var m) ? m.GetString() : null;
@@ -1177,6 +1221,18 @@ public sealed class EmpyrionChatAugmentationInstance(
                             }
                     if (await ItemsReadyAsync(state, live.Events, ct) is { } itemsReady) events.Add(itemsReady);
                     events = _sightings.Process(previous, state, events, firstPoll, await SightingReachAsync(state, ct), DateTimeOffset.UtcNow, live.Events);
+                    // POI status report at kill milestones of the POI's total (the previous poll's total is the baseline;
+                    // a POI that just showed up in this chat starts from its current total)
+                    if (state?.Combat?.Poi is { } poiNow)
+                    {
+                        if (poiNow.Name != reportPoi) { reportPoi = poiNow.Name; reportedKills = poiNow.Kills; }
+                        var quietSince = new DateTimeOffset(Math.Max(Interlocked.Read(ref _characterSpokeTicks), lastSpoken.UtcTicks), TimeSpan.Zero);
+                        if (!firstPoll && poiNow.Distance is not > 1000 &&
+                            GameEvents.KillReport(poiNow, reportedKills, DateTimeOffset.UtcNow - quietSince, live.Events) is { } report)
+                            events.Add(report);
+                        reportedKills = poiNow.Kills;
+                    }
+                    events = GameEvents.HoldForCooldown(events, _heldEvents, DateTimeOffset.UtcNow - lastSpoken >= live.ReactionCooldown, DateTimeOffset.UtcNow);
                     if (events.Count > 0) lastSpoken = await DeliverAsync(events, lastSpoken, ct);
                 }
 
@@ -1298,6 +1354,12 @@ public sealed class EmpyrionChatAugmentationInstance(
     private readonly Dictionary<string, int> _fightBaselines = new();
 
     private readonly SightingAnnouncer _sightings = new();
+
+    /// <summary>Combat events waiting for the reaction cooldown (see <see cref="GameEvents.HoldForCooldown"/>).</summary>
+    private readonly List<(GameEvent Event, DateTimeOffset Since)> _heldEvents = [];
+
+    /// <summary>When the character last said something (any reply sentence), UTC ticks; for the POI status reports.</summary>
+    private long _characterSpokeTicks = DateTimeOffset.UtcNow.UtcTicks;
     private readonly Dictionary<string, (DateTime At, int Total)> _sightingReach = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -1420,6 +1482,8 @@ public sealed class EmpyrionChatAugmentationInstance(
     /// </summary>
     public ValueTask<string> PostProcessTextAsync(ChatMessageRole role, string text, CancellationToken cancellationToken)
     {
+        if (role == ChatMessageRole.Assistant && !string.IsNullOrWhiteSpace(text))
+            Interlocked.Exchange(ref _characterSpokeTicks, DateTimeOffset.UtcNow.UtcTicks);
         if (live.GameChatMirror && role == ChatMessageRole.Assistant && !string.IsNullOrWhiteSpace(text))
         {
             CancellationTokenSource cts;

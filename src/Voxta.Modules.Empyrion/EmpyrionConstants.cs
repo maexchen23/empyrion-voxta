@@ -40,6 +40,7 @@ public static class EmpyrionConstants
     public const string FindShipControlsTool = "empyrion_find_ship_controls";
     public const string ShipControlTool = "empyrion_ship_control";
     public const string WatchTool = "empyrion_watch";
+    public const string UseItemTool = "empyrion_use_item";
 
     public static readonly AugmentationKeyDescriptor[] Augmentations =
     [

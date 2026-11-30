@@ -191,6 +191,7 @@ namespace VoxtaBridge
             try
             {
                 var s = Encoding.UTF8.GetString(data);
+                if (s.StartsWith(BossScanPrefix)) { QueueBossScan(s.Substring(BossScanPrefix.Length)); return; }
                 if (!s.StartsWith(RequestPrefix)) return;
                 lock (pfInbox) pfInbox.Enqueue(Form.Parse(s.Substring(RequestPrefix.Length)));
             }
@@ -221,6 +222,7 @@ namespace VoxtaBridge
                         case "put": result = ExecutePut(req); break;
                         case "probe": result = ExecuteProbe(req); break;
                         case "find": result = ExecuteFind(req); break;
+                        case "stock": result = ExecuteStock(req); break;
                         case "mining-scan": result = ExecuteMiningScan(req); break;
                         case "harvest-space": result = ExecuteHarvestSpace(req); break;
                         case "craft": result = ExecuteCraft(req); break;
@@ -232,6 +234,7 @@ namespace VoxtaBridge
                         case "structure-info": result = ExecuteStructureInfo(req); break;
                         case "devices": result = ExecuteDevices(req); break;
                         case "set-active": result = ExecuteSetActive(req); break;
+                        case "status-effect": result = ExecuteStatusEffect(req); break;
                         default: result = ExecuteTransfer(req); break;
                     }
                 }
@@ -242,7 +245,7 @@ namespace VoxtaBridge
                 }
                 // every item feature names the structure it worked from (the LLM can troubleshoot)
                 var op = req.Get("op");
-                if (lastResolved != null && op != "set-active" && op != "structure-info" && op != "pois-pos")
+                if (lastResolved != null && op != "set-active" && op != "structure-info" && op != "pois-pos" && op != "status-effect")
                     result = WithWorkingFrom(result, lastResolved);
                 var reply = ReplyPrefix + Form.Encode(("id", req.Get("id")), ("result", result));
                 SendToDedi(Encoding.UTF8.GetBytes(reply), req.Get("playfield") ?? "");

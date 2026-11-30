@@ -35,6 +35,8 @@ namespace VoxtaBridge
         public int TurretTypes;
         /// <summary>Turret and sentry gun block names found in the prefab header (may carry trailing characters).</summary>
         public List<string> TurretBlocks = new List<string>();
+        /// <summary>Boss block types in the prefab's block table (names ending in "Boss", e.g. MechatankBoss).</summary>
+        public List<string> BossBlocks = new List<string>();
         /// <summary>Turret blocks from the prefab's control panel group "cpgTurret" (-1 = no such group); sentry guns (anti-personnel, weak) are separate.</summary>
         public int Turrets = -1, Sentries;
         /// <summary>Best turret measure: the real count if known, else the number of turret block types.</summary>

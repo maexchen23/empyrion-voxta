@@ -12,6 +12,8 @@ public sealed record GameEvent(string Name, string Description, bool Important, 
 {
     /// <summary>A warning that is worthless later: spoken without waiting for the reaction cooldown.</summary>
     public bool Urgent { get; init; }
+    /// <summary>Only a note, even when its setting says to speak.</summary>
+    public bool Quiet { get; init; }
 }
 
 /// <summary>
@@ -91,6 +93,38 @@ public static class GameEvents
         return new GameEvent("PursuedItemsReady", text, mode == GameEventSettings.On, Id: "pursued_items_ready");
     }
 
+    /// <summary>Combat events held back by the reaction cooldown are spoken later, up to this old; then they become notes.</summary>
+    public static readonly TimeSpan HoldFor = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Combat events (POI story, back at a POI, summary, low ammo, status report, untreated affliction) that would only be
+    /// told silently because another event was spoken a moment ago are held instead and come back once the cooldown is
+    /// over (oldest first); after <see cref="HoldFor"/> they go out as notes. Other events are passed through unchanged.
+    /// </summary>
+    /// <returns>The events to deliver now.</returns>
+    public static List<GameEvent> HoldForCooldown(List<GameEvent> events, List<(GameEvent Event, DateTimeOffset Since)> held, bool cooledDown,
+        DateTimeOffset now)
+    {
+        var deliver = new List<GameEvent>();
+        // held too long: a note now
+        foreach (var h in held.Where(h => now - h.Since > HoldFor).ToList())
+        {
+            held.Remove(h);
+            deliver.Add(h.Event with { Important = false });
+        }
+        if (cooledDown && held.Count > 0)
+        {
+            deliver.AddRange(held.Select(h => h.Event));
+            held.Clear();
+        }
+        foreach (var e in events)
+        {
+            if (!cooledDown && e.Important && !e.Urgent && e.Id != null && GameEventSettings.CombatIds.Contains(e.Id)) held.Add((e, now));
+            else deliver.Add(e);
+        }
+        return deliver;
+    }
+
     /// <summary>What gets spoken of this poll's events: the important ones once the cooldown is over, urgent ones always.</summary>
     public static List<GameEvent> ToSpeak(IReadOnlyList<GameEvent> events, bool cooledDown) =>
         events.Where(e => e.Important && (cooledDown || e.Urgent)).ToList();
@@ -119,6 +153,7 @@ public static class GameEvents
         if (prev == null || next == null) return events;
 
         ThreatEvents(prev, next, config, events);
+        CombatEvents(prev, next, config, events);
 
         if (prev.Playfield != next.Playfield && next.Playfield != null)
         {
@@ -141,7 +176,9 @@ public static class GameEvents
         if (sameShip && prev.IsPilot && !next.IsPilot)
             events.Add(new("LeftPilotSeat", $"Left the pilot seat of the {TypeWord(next.ShipType)} '{next.ShipName}', still aboard.", false, Id: "left_pilot_seat"));
 
-        Level(events, config, "health", "health", null, prev.Health, prev.HealthMax, next.Health, next.HealthMax, next.Player);
+        Level(events, config, "health", "health", null, prev.Health, prev.HealthMax, next.Health, next.HealthMax, next.Player,
+            next.Combat?.LastDeathAgoS is < 30 ? next.Combat.LastKiller : null, next.Combat?.Healing == true);
+        DeathCause(prev, next, events);
         Level(events, config, "suit_oxygen", "suit oxygen", null, prev.Oxygen, prev.OxygenMax, next.Oxygen, next.OxygenMax, next.Player);
         Level(events, config, "food", "food", null, prev.Food, prev.FoodMax, next.Food, next.FoodMax, next.Player);
 
@@ -327,6 +364,53 @@ public static class GameEvents
         }
     }
 
+    /// <summary>
+    /// The killer, when the bridge names one after the death line already went out (the death shows up as health 0,
+    /// the killer comes with the combat data a moment later): a note only, under the death's own setting.
+    /// </summary>
+    private static void DeathCause(GameState prev, GameState next, List<GameEvent> events)
+    {
+        if (next.Combat is not { LastKiller: { } killer, LastDeathAgoS: < 60 } c) return;
+        if (prev.Combat is { LastKiller: not null, LastDeathAgoS: { } before } && before <= c.LastDeathAgoS) return; // the same death
+        if (events.Any(e => e.Id == "health_empty")) return; // this poll's death line names the killer already
+        events.Add(new("DeathCause", $"{next.Player} was killed by {killer}.", false, Id: "health_empty") { Quiet = true });
+    }
+
+    /// <summary>
+    /// A status report during a long POI run, at kill milestones of the POI's total: every 50 when the character has been
+    /// quiet for 60 s, the 25s in between when quiet for 120 s. Checked only when the total passes a milestone
+    /// (<paramref name="killsBefore"/> → the stats' total); one passed while the character was talking is skipped.
+    /// </summary>
+    public static GameEvent? KillReport(PoiStats poi, int killsBefore, TimeSpan silence, GameEventConfig? config = null)
+    {
+        config ??= GameEventConfig.Default;
+        var mode = config.ModeOf("kill_report");
+        if (mode == GameEventSettings.Off || poi.Kills <= killsBefore) return null;
+        var milestone = poi.Kills / 25 * 25;
+        if (milestone <= killsBefore || milestone == 0) return null;
+        var quietEnough = milestone % 50 == 0 ? silence >= TimeSpan.FromSeconds(60) : silence >= TimeSpan.FromSeconds(120);
+        if (!quietEnough) return null;
+        var text = $"Status report from the POI '{poi.Name}': {poi.KillsText()} so far, {GameState.Minutes(poi.TimeS)} there" +
+                   $"{(poi.Deaths > 0 ? $", {poi.Deaths} death{(poi.Deaths == 1 ? "" : "s")}" : "")}, {(poi.CoreDown ? "the core is destroyed" : "the core is still up")}.";
+        if (mode == GameEventSettings.On) text += " Give a brief status update in character (one sentence), e.g. the count and how it's going.";
+        return new GameEvent("KillReport", text, mode == GameEventSettings.On, Id: "kill_report");
+    }
+
+    /// <summary>New ground combat events from the bridge (big enemies, POIs, low ammo): each key once.</summary>
+    private static void CombatEvents(GameState prev, GameState next, GameEventConfig config, List<GameEvent> events)
+    {
+        if (next.Combat == null) return;
+        var known = prev.Combat?.Events.Select(e => e.Key).ToHashSet() ?? [];
+        foreach (var e in next.Combat.Events.Where(e => !known.Contains(e.Key)))
+        {
+            var speak = config.ModeOf(e.Kind) == GameEventSettings.On && !e.Quiet;
+            events.Add(new(Pascal(e.Kind), e.Text + (speak ? e.Instruction : ""), speak, Id: e.Kind) { Urgent = e.Urgent, Quiet = e.Quiet });
+        }
+    }
+
+    private static string Pascal(string id) =>
+        string.Concat(id.Split('_').Where(p => p.Length > 0).Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
+
     /// <summary>"base", "capital vessel (CV)", … for an entity type BA/CV/SV/HV.</summary>
     public static string TypeWord(string? type) => type switch
     {
@@ -342,7 +426,7 @@ public static class GameEvents
     /// fires (empty, then low, then warning); a level re-arms when the value is back above it. Health "empty" is death.
     /// </summary>
     private static void Level(List<GameEvent> events, GameEventConfig config, string resource, string label, string? ship,
-        double? pv, double? pmax, double? nv, double? nmax, string? player)
+        double? pv, double? pmax, double? nv, double? nmax, string? player, string? killer = null, bool healing = false)
     {
         var before = GameState.Percent(pv, pmax);
         var now = GameState.Percent(nv, nmax);
@@ -352,10 +436,12 @@ public static class GameEvents
         {
             var id = $"{resource}_{level}";
             if (!config.Enabled(id) || !(b > threshold && n <= threshold)) continue;
+            // a med item is healing: health dips while taking hits are no news (death still is)
+            if (healing && resource == "health" && level != "empty") return;
             var what = ship != null ? $"The {label} of '{ship}'" : $"The player's {label}";
             var text = (resource, level) switch
             {
-                ("health", "empty") when n <= 0 => $"{player} died.",
+                ("health", "empty") when n <= 0 => $"{player} died{(killer != null ? $", killed by {killer}" : "")}.",
                 ("ship_oxygen", "empty") => $"The oxygen tank of '{ship}' is empty: the player is breathing from the suit's oxygen now.",
                 (_, "empty") => n <= 0 ? $"{what} is empty." : $"Critical: {what} is down to {n:0}%.",
                 (_, "low") => $"{what} is low: {n:0}%.",

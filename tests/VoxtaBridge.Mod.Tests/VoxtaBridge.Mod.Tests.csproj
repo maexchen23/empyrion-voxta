@@ -19,6 +19,9 @@
         <Compile Include="..\..\src\VoxtaBridge.Mod\ItemSearch.cs" Link="ItemSearch.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\SizeMemory.cs" Link="SizeMemory.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\JumpRules.cs" Link="JumpRules.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\EnemyClasses.cs" Link="EnemyClasses.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\CombatRules.cs" Link="CombatRules.cs" />
+        <Compile Include="..\..\src\VoxtaBridge.Mod\Afflictions.cs" Link="Afflictions.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\TraderIndex.cs" Link="TraderIndex.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\GalaxyOdds.cs" Link="GalaxyOdds.cs" />
         <Compile Include="..\..\src\VoxtaBridge.Mod\StarMarks.cs" Link="StarMarks.cs" />

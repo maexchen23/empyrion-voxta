@@ -572,6 +572,22 @@ public sealed class GameView
         return $"{mode} {WorkingFrom(fake)}";
     }
 
+    /// <summary>Answer of POST /use-item.</summary>
+    public static string UseItemResult(JsonElement r)
+    {
+        if (!(r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True))
+            return (Str(r, "error") ?? "Unknown error.") + (Str(r, "hint") is { } hint ? " " + hint : "");
+        var sb = new StringBuilder($"Used {Str(r, "used") ?? "the item"} from the player's inventory.");
+        var cured = Array(r, "cured").Select(c => c.GetString()).Where(c => c != null).ToList();
+        if (cured.Count > 0) sb.Append($" Cured: {string.Join(", ", cured)}.");
+        if (Str(r, "effect") is { } fx) sb.Append($" Effect started: {fx}.");
+        if (Long(r, "heals") is > 0 and var heals)
+            sb.Append($" Heals about {heals}{(Long(r, "healthBefore") is long hb && Long(r, "healthMax") is long hm ? $" (health was {hb} of {hm})" : "")}.");
+        if (Str(r, "note") is { } note) sb.Append(' ').Append(note);
+        if (Str(r, "warning") is { } warning) sb.Append(' ').Append(warning);
+        return sb.ToString();
+    }
+
     /// <summary>Answer of POST /structure: one own ship or base, like the current ship (without container contents).</summary>
     public static string StructureInfoResult(JsonElement r)
     {
@@ -1376,6 +1392,7 @@ public sealed class GameView
                     Bool(t, "vessel") == true, (int)(Double(t, "distance") ?? 0), (int)(Double(t, "range") ?? 0),
                     (int)(Double(t, "etaS") ?? 0), (int)(Double(t, "others") ?? 0), (int)(Double(t, "drones") ?? 0))).ToList()
                 : [],
+            Combat = SteamId != null ? ParseCombat(_root, SteamId) : null,
             Landed = PlayerOnActive && s is { } sLand && Str(sLand, "name") == shipName ? Bool(sLand, "landed") : null,
             VisitingName = visiting is { } v1 ? Str(v1, "name") : null,
             VisitingType = visiting is { } v2 ? Str(v2, "type") : null,
@@ -1468,6 +1485,173 @@ public sealed class GameView
             if (Squash(candidate).Contains(Squash(filter), StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
+    }
+
+    /// <summary><c>combat.&lt;steamId&gt;</c> of /status: {live: {sweep, held, poi, lastDeath}, events}; null without one.</summary>
+    public static CombatInfo? ParseCombat(JsonElement root, string steamId)
+    {
+        if (!root.TryGetProperty("combat", out var all) || all.ValueKind != JsonValueKind.Object ||
+            !all.TryGetProperty(steamId, out var mine) || mine.ValueKind != JsonValueKind.Object) return null;
+        var live = mine.TryGetProperty("live", out var l) && l.ValueKind == JsonValueKind.Object ? l : default;
+        var hasLive = live.ValueKind == JsonValueKind.Object;
+        var sweep = hasLive
+            ? Array(live, "sweep").Select(g => new SweepGroup(Str(g, "name") ?? "?", (int)(Long(g, "count") ?? 0), (int)(Double(g, "nearest") ?? 0),
+                Bool(g, "big") == true)).ToList()
+            : [];
+        HeldItem? held = null;
+        if (hasLive && live.TryGetProperty("held", out var h) && h.ValueKind == JsonValueKind.Object)
+            held = new HeldItem(Str(h, "name") ?? "?", Long(h, "loaded"), Long(h, "rounds"), (int?)Long(h, "magazine"), Str(h, "ammo"));
+        var poi = hasLive && live.TryGetProperty("poi", out var p) && p.ValueKind == JsonValueKind.Object ? ParsePoiStats(p) : null;
+        string? killer = null;
+        long? deathAgo = null;
+        if (hasLive && live.TryGetProperty("lastDeath", out var d) && d.ValueKind == JsonValueKind.Object)
+        {
+            killer = Str(d, "killer");
+            deathAgo = Long(d, "agoS");
+        }
+        var events = Array(mine, "events").Select(CombatEventOf).Where(e => e != null).Select(e => e!).ToList();
+        List<Condition>? conditions = hasLive && live.TryGetProperty("conditions", out var cs) && cs.ValueKind == JsonValueKind.Array
+            ? cs.EnumerateArray().Select(c => new Condition(Str(c, "id") ?? "?", Str(c, "name") ?? "?", Long(c, "leftS"), Str(c, "worsens"),
+                Str(c, "cure"), Str(c, "cureItem"), Str(c, "carried"))).ToList()
+            : null;
+        var healing = hasLive && Bool(live, "healing") == true;
+        var bosses = hasLive ? Array(live, "bosses").Select(b => (Str(b, "name") ?? "?", (int)(Long(b, "percent") ?? 0))).ToList() : [];
+        var meds = hasLive ? Array(live, "meds").Select(m => new MedCarried(Str(m, "name") ?? "?", Long(m, "count") ?? 0, Long(m, "heals") ?? 0, Bool(m, "rare") == true)).ToList() : [];
+        int? autoHealAt = hasLive && Long(live, "autoHealAt") is long ah ? (int)ah : null;
+        return new CombatInfo(sweep, held, poi, killer, deathAgo, events, conditions, healing, bosses, meds, autoHealAt);
+    }
+
+    private static PoiStats ParsePoiStats(JsonElement p) => new(Str(p, "name") ?? "?", Bool(p, "inside") == true, (int?)Long(p, "distance"),
+        (int)(Long(p, "kills") ?? 0),
+        Array(p, "byType").Select(k => new KillGroup(Str(k, "name") ?? "?", (int)(Long(k, "count") ?? 0), Bool(k, "big") == true)).ToList(),
+        Long(p, "timeS") ?? 0, (int)(Long(p, "deaths") ?? 0), Long(p, "shots") ?? 0, Bool(p, "coreDown") == true);
+
+    private static CombatEvent? CombatEventOf(JsonElement e)
+    {
+        var key = Str(e, "key");
+        var kind = Str(e, "kind");
+        if (key == null || kind == null) return null;
+        switch (kind)
+        {
+            case "big_enemy":
+            {
+                var enemies = Array(e, "enemies").Select(x => $"{Long(x, "count") ?? 1} {Str(x, "name") ?? "?"}").ToList();
+                var what = enemies.Count == 1 ? enemies[0] : string.Join(", ", enemies.Take(enemies.Count - 1)) + " and " + enemies[^1];
+                return new CombatEvent(key, kind, $"Big enemy on the sensor sweep: {what}, the nearest {Long(e, "nearest") ?? 0} m away.",
+                    " Warn the player at once in one short sentence, like \"Heads up, a tank!\".", Urgent: true);
+            }
+            case "poi_entered":
+            {
+                var poi = Str(e, "poi") ?? "?";
+                var faction = Str(e, "faction");
+                var lore = Str(e, "lore");
+                var text = $"The player entered the POI '{poi}'{(faction != null ? $" ({faction})" : "")} for the first time.";
+                if (lore == null) return new CombatEvent(key, kind, text, "", Quiet: true);
+                var terminal = Str(e, "terminal");
+                text += $" Its info terminal{(terminal != null ? $" ('{terminal}')" : "")} tells this story: \"{lore.Replace("\n", " / ")}\"";
+                return new CombatEvent(key, kind, text,
+                    " Give the player a short summary of the place's story in two or three sentences, in character (they can read the terminal for the rest).");
+            }
+            case "poi_back":
+            {
+                if (!e.TryGetProperty("poi", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+                var s = ParsePoiStats(p);
+                return new CombatEvent(key, kind,
+                    $"The player is back at the POI '{s.Name}', where they fought before: so far {s.KillsText()}, {GameState.Minutes(s.TimeS)} there" +
+                    $"{(s.Deaths > 0 ? $", {s.Deaths} death{(s.Deaths == 1 ? "" : "s")}" : "")}, {(s.CoreDown ? "the core is destroyed" : "the core is still up")}.",
+                    " Mention it in one short sentence (e.g. picking up where they left off).");
+            }
+            case "poi_cleared":
+            {
+                if (!e.TryGetProperty("poi", out var p) || p.ValueKind != JsonValueKind.Object) return null;
+                var s = ParsePoiStats(p);
+                var shots = s.Shots > 0 ? $", about {s.Shots} shots fired" : "";
+                return new CombatEvent(key, kind,
+                    $"The core of the POI '{s.Name}' is destroyed. Combat summary: {s.KillsText()}, {GameState.Minutes(s.TimeS)} there" +
+                    $"{(s.Deaths > 0 ? $", {s.Deaths} death{(s.Deaths == 1 ? "" : "s")}" : ", no deaths")}{shots}.",
+                    " Give a short combat summary in character (one or two sentences: the total, the most common enemy, the big ones).");
+            }
+            case "boss_fight":
+            {
+                var boss = Str(e, "boss") ?? "the boss";
+                var pct = Long(e, "percent") ?? 0;
+                // urgent: only two per fight, and stale after 30 s (they waited behind an auto-heal line before)
+                return Str(e, "stage") == "half"
+                    ? new CombatEvent(key, kind, $"The {boss} is down to half its hit points ({pct}% left).",
+                        " Say it in a few words, like \"Half way there!\". Don't explain the fight.", Urgent: true)
+                    : new CombatEvent(key, kind, $"The boss fight has started: the {boss} is taking damage ({pct}% left).",
+                        " Say it in a few words. Don't explain the fight's mechanics.", Urgent: true);
+            }
+            case "auto_heal":
+            {
+                var item = Str(e, "item") ?? "a med item";
+                var cured = Array(e, "cured").Select(c => c.GetString()).Where(c => c != null).ToList();
+                var heals = Long(e, "heals") ?? 0;
+                return new CombatEvent(key, kind,
+                    $"You just used {item} from the player's inventory for them through the suit (auto-heal): their health was at {Long(e, "percent") ?? 0}%" +
+                    $"{(heals > 0 ? $"; it heals about {heals}" : "")}{(cured.Count > 0 ? $" and cured {string.Join(", ", cured)}" : "")}.",
+                    " Tell the player in one short sentence.");
+            }
+            case "auto_heal_none":
+            {
+                var items = Array(e, "items").Select(c => c.GetString()).Where(c => c != null).ToList();
+                var rare = Array(e, "rare").Select(c => c.GetString()).Where(c => c != null).ToList();
+                return new CombatEvent(key, kind,
+                    $"The player's health is at {Long(e, "percent") ?? 0}% and auto-heal found no healing item in their inventory" +
+                    $"{(rare.Count > 0 ? $" (only {string.Join(", ", rare)}, rare, used only if the player asks for it)" : "")}." +
+                    $"{(items.Count > 0 ? $" Healing items: {string.Join(", ", items)}." : "")}" + Aboard(e, "a healing item"),
+                    " Warn the player briefly and offer to get one into their inventory: move it from a container in reach " +
+                    "(empyrion_transfer_items) or craft it, then use it (empyrion_use_item).");
+            }
+            case "affliction_untreated":
+            {
+                // facts only: whether and when to treat is the player's call (keeping a light affliction while the fight
+                // could apply it again is often better), the character follows what they said
+                var name = Str(e, "name") ?? "an affliction";
+                var worsens = Str(e, "worsens");
+                var cure = Str(e, "cure");
+                var carried = Str(e, "carried");
+                var eases = Str(e, "eases");
+                var left = Long(e, "leftS") is { } l ? $"{Minutes(l)} left" : "no timer, it stays until cured or its cause is gone";
+                var text = $"The player has had {name} for over a minute; {left}" +
+                           $"{(worsens != null ? $", then it turns into {worsens}" : "")}.";
+                if (carried != null) text += $" They carry {carried}, which cures it.";
+                else
+                {
+                    text += Str(e, "aboard") != null ? " Nothing in their inventory cures it." + Aboard(e, null)
+                        : Bool(e, "aboardChecked") == true ? $" Nothing in their inventory or in the containers in reach cures it{(cure != null ? $"; {cure} does" : "")}."
+                        : cure != null ? $" Nothing in their inventory cures it; {cure} does." : " Nothing in their inventory cures it.";
+                    if (eases != null) text += $" They carry {eases}, which only eases it.";
+                }
+                return new CombatEvent(key, kind, text, " Tell the player briefly.");
+            }
+            case "low_ammo":
+            {
+                var rounds = Long(e, "rounds") ?? 0;
+                var mag = Long(e, "magazine") ?? 0;
+                var weapon = Str(e, "weapon") ?? "weapon";
+                var left = rounds <= 0 ? "is out of ammo" : mag > 0 ? $"has {rounds} rounds left ({rounds / (double)mag:0.#} magazines)" : $"has {rounds} rounds left";
+                // energy weapons: one charge refills the whole magazine, so a handful is plenty (seen: a large stack moved)
+                var perMag = Bool(e, "perMagazine") == true ? " One of these refills a whole magazine, so a few are enough." : "";
+                return new CombatEvent(key, kind, $"Low ammo: the player's {weapon} {left}; it takes {Str(e, "ammo") ?? "?"}.{perMag}",
+                    " Warn briefly and offer to move ammo from the active structure (empyrion_transfer_items) or to craft more (empyrion_craft).");
+            }
+            default:
+                return null;
+        }
+    }
+
+    private static string Minutes(long s) => GameState.Minutes(s);
+
+    /// <summary>
+    /// What the bridge found in the containers in reach (the ship, its carrier, own structures nearby) when the player
+    /// carries nothing suitable, so the character moves it over instead of sending the player shopping.
+    /// </summary>
+    private static string Aboard(JsonElement e, string? noneWhat)
+    {
+        if (Str(e, "aboard") is { } item)
+            return $" The containers in reach have {Long(e, "aboardCount") ?? 0} {item} (most in '{Str(e, "aboardWhere") ?? "?"}').";
+        return noneWhat != null && Bool(e, "aboardChecked") == true ? $" No {noneWhat} in the containers in reach either." : "";
     }
 
     private static IEnumerable<JsonElement> Array(JsonElement e, string prop) =>

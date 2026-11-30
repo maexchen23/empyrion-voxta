@@ -25,13 +25,24 @@ public class SectorSitesTests(ITestOutputHelper output)
               - Check: PlayfieldTypeEntered
                 Names:
                   - Space_POI_Hidden
+          - ChapterTitle: pda_intro
+            Category: SoloMission
+            Tasks:
+              - TaskTitle: pda_task
+                StartMessage: norm;20|pda_cache
+              - TaskTitle: pda_task
+                Actions:
+                  - ActionTitle: pda_msg
+                    Check: PlayfieldTypeEntered
+                    Names:
+                      - OrbitCold
           - ChapterTitle: pda_scan
             Category: SoloMission
             StartMessage: dlg;Scan_C1_Init|
             PlayfieldTypes:
               - Exploration Site Class 1
         """;
-    const string PdaCsv = "KEY,English\npda_brief,Science Assessment\npda_report,\"Space_POI_ExploreT1_1 A [c]derelict[/c] satellite array drifts in this sector, still faintly transmitting.\"\npda_msg,Displaying a message\n";
+    const string PdaCsv = "KEY,English\npda_brief,Science Assessment\npda_report,\"Space_POI_ExploreT1_1 A [c]derelict[/c] satellite array drifts in this sector, still faintly transmitting.\"\npda_msg,Displaying a message\npda_intro,Intro: Purgatory\npda_cache,There may be supply caches left over from other survivors that can have valuable supplies.\n";
 
     const string Ecf = """
         { +Dialogue Name: Scan_C1_Init
@@ -93,6 +104,7 @@ public class SectorSitesTests(ITestOutputHelper output)
         Assert.Equal("science", b.Kind);
         Assert.Equal("A derelict satellite array drifts in this sector, still faintly transmitting.", b.Text);
         Assert.Null(s.Briefing("Space_POI_Hidden"));
+        Assert.Null(s.Briefing("OrbitCold"));                   // a story chapter with a "reach orbit" step is no report
 
         var scan = s.Scan(null, "Exploration Site Class 1")!;
         Assert.Equal(("Eden_ProbeSystemT1", "Class 1 Exploration Site", "Eden_ScanComplete", "Eden_ProbeCount"), (scan.ProbeItem, scan.Label, scan.DoneVar, scan.CountVar));

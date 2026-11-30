@@ -59,6 +59,7 @@ public class EmpyrionAugmentationsService(
                     new AugmentationToolDeclaration(EmpyrionConstants.FindShipControlsTool, EmpyrionConstants.ContextKey),
                     new AugmentationToolDeclaration(EmpyrionConstants.ShipControlTool, EmpyrionConstants.ContextKey),
                     new AugmentationToolDeclaration(EmpyrionConstants.WatchTool, EmpyrionConstants.ContextKey),
+                    new AugmentationToolDeclaration(EmpyrionConstants.UseItemTool, EmpyrionConstants.ContextKey),
                 ],
                 Activation = AugmentationActivation.OptIn,
                 Suggested = false,
@@ -92,7 +93,9 @@ public class EmpyrionAugmentationsService(
                         Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.GameChat), true),
                         Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.GameChatMirror), false),
                         Setting(() => ModuleConfiguration.GetOptional(ModuleConfigurationProvider.GameChatChannelsMultiplayer), null) ?? GameChatChannels.DefaultMultiplayer,
-                        Setting(() => ModuleConfiguration.GetOptional(ModuleConfigurationProvider.GameChatChannelsSinglePlayer), null) ?? GameChatChannels.DefaultSinglePlayer);
+                        Setting(() => ModuleConfiguration.GetOptional(ModuleConfigurationProvider.GameChatChannelsSinglePlayer), null) ?? GameChatChannels.DefaultSinglePlayer,
+                        Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.AutoHeal), false),
+                        Math.Clamp(Setting(() => ModuleConfiguration.GetRequired(ModuleConfigurationProvider.AutoHealPercent), 50), 10, 90));
 
                     var instance = new EmpyrionChatAugmentationInstance(
                         session,

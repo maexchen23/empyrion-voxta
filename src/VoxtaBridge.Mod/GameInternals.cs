@@ -24,7 +24,7 @@ namespace VoxtaBridge
     ///   enum (shield state) and exactly one method int (out int, out int, out int) = shield capacity (out: recharge rate,
     ///   two cooldown values); its fields of the API type IDevicePosList are the structure's device lists by type.
     /// </summary>
-    public static class GameInternals
+    public static partial class GameInternals
     {
         /// <summary>
         /// Game builds these internals were checked against: SHA-256 of the running process's Assembly-CSharp.dll → label.

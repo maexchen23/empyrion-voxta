@@ -99,6 +99,7 @@ namespace VoxtaBridge
                 ChatHook();
                 ProbeHook();
                 FightHook();
+                CombatHook();
             }
             Log($"single player: bridge started, save {SaveGameDir() ?? "?"}, scenario {scenarioDir ?? "vanilla"}");
             try

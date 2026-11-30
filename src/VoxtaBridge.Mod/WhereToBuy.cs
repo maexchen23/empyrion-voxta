@@ -65,6 +65,8 @@ namespace VoxtaBridge
                 }
                 try { LoadTurretRanges(content, scenario); }
                 catch (Exception e) { Log($"turret ranges: {e.Message}"); }
+                try { LoadEnemyClasses(content, scenario); }
+                catch (Exception e) { Log($"enemy classes: {e.Message}"); }
 
                 var traders = Cfg("TraderNPCConfig.ecf");
                 if (traders == null) { Log("traders: no TraderNPCConfig.ecf found, where-to-buy is off"); return; }

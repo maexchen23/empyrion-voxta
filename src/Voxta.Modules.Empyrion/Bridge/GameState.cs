@@ -91,12 +91,83 @@ public sealed record ThreatInfo(string Key, string Name, string Faction, bool Ve
 /// <param name="Locked">Why its traders don't trade with the player yet, or null.</param>
 public sealed record Sighting(string Key, string Poi, string? Faction, bool HandIn, IReadOnlyList<string> Sells, string? Locked);
 
+/// <summary>Hostiles of one kind on the sensor sweep (alive within 150 m of the player, through walls).</summary>
+public sealed record SweepGroup(string Name, int Count, int Nearest, bool Big);
+
+/// <summary>Kills of one kind at a POI.</summary>
+public sealed record KillGroup(string Name, int Count, bool Big);
+
+/// <summary>
+/// The player's record at the POI they were last inside (sticky: kept while they respawn or step outside): kills,
+/// time there (counted within 1 km until the core is down), deaths, shots fired (estimated).
+/// </summary>
+public sealed record PoiStats(string Name, bool Inside, int? Distance, int Kills, IReadOnlyList<KillGroup> ByType, long TimeS, int Deaths,
+    long Shots, bool CoreDown)
+{
+    /// <summary>"23 enemies killed (12 Horrific Nightmare, …), 2 big ones (1 Mecha Bot Tank, …)".</summary>
+    public string KillsText()
+    {
+        if (Kills == 0) return "no enemies killed";
+        var text = $"{Kills} {(Kills == 1 ? "enemy" : "enemies")} killed";
+        var normal = ByType.Where(k => !k.Big).ToList();
+        var big = ByType.Where(k => k.Big).ToList();
+        if (normal.Count > 0) text += $" ({Counts(normal)})";
+        if (big.Count > 0) text += $", among them the big ones: {Counts(big)}";
+        return text;
+    }
+
+    private static string Counts(IEnumerable<KillGroup> groups)
+    {
+        var list = groups.OrderByDescending(g => g.Count).ToList();
+        var parts = list.Take(4).Select(g => $"{g.Count} {g.Name}").ToList();
+        var rest = list.Skip(4).Sum(g => g.Count);
+        if (rest > 0) parts.Add($"{rest} other");
+        return parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+    }
+
+    public string Line()
+    {
+        var where = Inside ? "inside" : Distance is { } d ? (d < 1000 ? $"{d} m away" : $"{d / 1000.0:0.#} km away, paused") : "away";
+        var deaths = Deaths == 0 ? "" : Deaths == 1 ? ", 1 death" : $", {Deaths} deaths";
+        return $"POI '{Name}' ({where}): {KillsText()}, {GameState.Minutes(TimeS)} there{deaths}, {(CoreDown ? "core destroyed" : "core still up")}.";
+    }
+}
+
+/// <summary>The item in the player's hand; for a weapon its ammo: loaded, rounds left in total (loaded + carried), magazine size.</summary>
+public sealed record HeldItem(string Name, long? Loaded, long? Rounds, int? Magazine, string? Ammo);
+
+/// <summary>A ground combat event from the bridge (listed for a minute, keyed once).</summary>
+/// <param name="Kind">The settings id: big_enemy, poi_entered, poi_back, poi_cleared or low_ammo.</param>
+/// <param name="Text">What happened, for the character.</param>
+/// <param name="Instruction">How to react, added when it is spoken.</param>
+/// <param name="Quiet">Only a note even when the setting says to speak (e.g. entering a POI without a story).</param>
+public sealed record CombatEvent(string Key, string Kind, string Text, string Instruction, bool Urgent = false, bool Quiet = false);
+
+/// <summary>
+/// An affliction on the player (a status effect some item treats): time left, what it turns into when it runs out, the
+/// cheapest item that cures it, and the one the player carries (null = none in the inventory).
+/// </summary>
+/// <param name="LeftS">null: no timer (lasts until cured or its cause is gone, e.g. Sepsis, Radiation Burn).</param>
+public sealed record Condition(string Id, string Name, long? LeftS, string? Worsens, string? Cure, string? CureItem, string? Carried);
+
+/// <summary>Ground combat state of the player (null = the bridge has none for them).</summary>
+/// <param name="Healing">A med item is working (restores health over time).</param>
+public sealed record CombatInfo(IReadOnlyList<SweepGroup> Sweep, HeldItem? Held, PoiStats? Poi, string? LastKiller, long? LastDeathAgoS,
+    IReadOnlyList<CombatEvent> Events, IReadOnlyList<Condition>? Conditions = null, bool Healing = false,
+    IReadOnlyList<(string Name, int Percent)>? Bosses = null, IReadOnlyList<MedCarried>? Meds = null, int? AutoHealAt = null);
+
+/// <summary>A medical item in the player's inventory: how many, about how much it heals within half a minute, rare (only used when named).</summary>
+public sealed record MedCarried(string Name, long Count, long Heals, bool Rare);
+
 public sealed record GameState
 {
     /// <summary>Places for the pursued mission on this playfield (null = not known this poll).</summary>
     public IReadOnlyList<Sighting>? Sightings { get; init; }
     /// <summary>The playfield the sightings are for: it can lag behind <see cref="Playfield"/> right after arriving.</summary>
     public string? SightingsPlayfield { get; init; }
+
+    /// <summary>Ground combat: sensor sweep, held weapon, POI stats, last death, combat events.</summary>
+    public CombatInfo? Combat { get; init; }
 
     /// <summary>Turret warnings of the last half minute.</summary>
     public IReadOnlyList<ThreatInfo> Threats { get; init; } = [];
@@ -264,6 +335,34 @@ public sealed record GameState
                 ? $"Combat: all {fight.Total} targets down{(fight.After != null ? $"; next: {fight.After}" : "")}."
                 : $"Combat: wave {cleared + 1} of {fight.Waves.Count}, {d} of {fight.Total} enemy cores destroyed.");
         }
+        if (Combat is { } combat)
+        {
+            if (combat.Sweep.Count > 0)
+                sb.AppendLine("Sensor sweep (hostiles alive within 150 m, through walls): " + string.Join(", ",
+                    combat.Sweep.Select(g => $"{g.Count} {g.Name}{(g.Big ? " (BIG)" : "")} at {g.Nearest} m")) + ".");
+            if (combat.Held is { } held)
+                sb.AppendLine(held.Rounds is { } rounds && held.Magazine is > 0
+                    ? $"Holding: {held.Name}, {held.Loaded ?? 0} loaded, {rounds} rounds in total ({rounds / (double)held.Magazine.Value:0.#} magazines of {held.Magazine}; {held.Ammo})."
+                    : $"Holding: {held.Name}.");
+            if (combat.Poi is { } poi) sb.AppendLine(poi.Line());
+            if (combat.Bosses is { Count: > 0 } bosses)
+                sb.AppendLine("Boss: " + string.Join(", ", bosses.Select(b => $"{b.Name} at {b.Percent}% HP")) + ".");
+            if (combat.Conditions is { Count: > 0 } conds)
+                sb.AppendLine("Afflictions: " + string.Join("; ", conds.Select(c =>
+                    $"{c.Name} ({(c.LeftS is { } left ? $"{Minutes(left)} left" : "no timer: until cured or its cause is gone")}{(c.Worsens != null ? $", then it turns into {c.Worsens}" : "")}" +
+                    $"{(c.Carried != null ? $"; the player carries {c.Carried}, which cures it" : c.Cure != null ? $"; cured by {c.Cure}, none in the inventory" : "")})")) +
+                    (combat.Healing ? ". A med item is healing the player right now." : "."));
+            else if (combat.Healing)
+                sb.AppendLine("A med item is healing the player right now.");
+            if (combat.Meds is { Count: > 0 } meds)
+                sb.AppendLine("Med items in the player's inventory (usable with empyrion_use_item): " + string.Join(", ", meds.Select(m =>
+                    $"{m.Count} {m.Name}{(m.Heals > 0 ? $" (heals ~{m.Heals})" : "")}{(m.Rare ? " (rare: only if the player asks for it)" : "")}")) +
+                    (combat.AutoHealAt is { } at ? $". Auto-heal is on: at {at}% health a healing item is used by itself." : "."));
+            else if (combat.AutoHealAt is { } at2)
+                sb.AppendLine($"No med items in the player's inventory; auto-heal at {at2}% health can't work until they carry some.");
+            if (combat.LastKiller != null && combat.LastDeathAgoS is < 300)
+                sb.AppendLine($"Last death: killed by {combat.LastKiller}, {Minutes(combat.LastDeathAgoS.Value)} ago.");
+        }
         foreach (var t in Sector?.Timed?.Where(t => t.State == "active") ?? [])
             sb.AppendLine(t.LeftS is > 0
                 ? $"Against the clock: {t.Npc}'s mission, {FormatDuration(t.LeftS.Value)} left, {t.Count} of {t.Total} done."
@@ -275,6 +374,10 @@ public sealed record GameState
         sb.Append("Use the empyrion_* tools for details (cargo, inventory).");
         return sb.ToString();
     }
+
+    /// <summary>"40 s", "7 min", "1 h 12 min".</summary>
+    public static string Minutes(long seconds) =>
+        seconds < 60 ? $"{seconds} s" : seconds < 3600 ? $"{seconds / 60} min" : $"{seconds / 3600} h {seconds % 3600 / 60} min";
 
     private static string Short(string text, int max) => text.Length <= max ? text : text[..max].TrimEnd() + " …";
 

@@ -172,6 +172,10 @@ plain text is in [`characters/ida/ida.md`](characters/ida/ida.md).
 | `RequireConstructor` | `false` | crafting needs a matching constructor on the ship |
 | `QuestLog` | `false` | records changes of the players' quest state (dialogue variables, PDA chapters, tokens) with their location to `VoxtaBridge.questlog.txt` next to the DLL, for working out new quest types; the file contains player names |
 | `CombatProbe` | `false` | developer diagnostics: logs game events (kills, attacks), NPCs near players, kill counters, seats and ship signals to `VoxtaBridge.probe.*.txt` next to the DLL; contains player names |
+| `NotableEnemies` | *(empty)* | enemy classes (EClassConfig names, comma separated) the character calls out as big enemies whatever their hit points, on top of the built-in list (RE2's Legionary, `LegacySoldierLR`); big otherwise means 3,000+ base hit points |
+| `ItemUseEnabled` | `true` | the character may use an item from the player's inventory for them (med items, food, buff items) when asked, and auto-heal (switched on in the Voxta module) may use healing items by itself |
+| `RareMedPrice` | `5000` | med items above this market price are rare: used only when the player names them, never automatically (RE2: Emergency Life Support, Personal Shield Generator, drugs) |
+| `RareMedItems` | *(empty)* | more rare items by item name, comma separated; `!Name` makes an item not rare whatever its price |
 | `DeviceControlEnabled` | `true` | allow the bridge to switch signals, devices, main power and shields, write LCDs and fill or drain tanks on the player's own structures (no Voxta tools use this yet) |
 | `AllowUnverifiedGameInternals` | `false` | signals, main power and shield details use game functions the mod checks against known game versions; on an unknown game version they are off until the mod is updated (`true` = try anyway) |
 | `DevWriteTools` | `false` | developer tools that go beyond normal gameplay: setting teleporter targets and a test command file; leave off |

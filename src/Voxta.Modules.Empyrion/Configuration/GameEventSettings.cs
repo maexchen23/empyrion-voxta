@@ -34,6 +34,16 @@ public static class GameEventSettings
         new("shield_down", "Ship shield went down", On),
         new("drone_warning", "Hostile drones approaching (warns at once, without the reaction cooldown)", On),
         new("turret_warning", "Approaching hostile turrets (warns at once, without the reaction cooldown)", On),
+        new("big_enemy", "Big enemy (tank, mech, boss) on the sensor sweep (warns at once)", On),
+        new("low_ammo", "Low ammo for the held weapon: two magazines left (offers to move or craft ammo)", On),
+        new("poi_entered", "Entered a POI for the first time: a summary of its story (when it has an info terminal)", On),
+        new("poi_back", "Back at a POI fought in before (respawn, return): progress so far", On),
+        new("poi_cleared", "POI core destroyed: combat summary (kills, big enemies, time, deaths)", On),
+        new("boss_fight", "Boss fight: when the boss starts losing HP and at half HP", On),
+        new("affliction_untreated", "Affliction untreated for 1 minute (what it is, time left, the cure carried or needed)", On),
+        new("auto_heal", "Auto-heal used a healing item (needs 'Use Healing Items Automatically')", On),
+        new("auto_heal_none", "Auto-heal found no healing item in the inventory (offers to bring or craft one)", On),
+        new("kill_report", "Status report during a long POI run: at every 50 kills in the POI if quiet for 60 s, at the 25s in between if quiet for 120 s", On),
         new("new_structure", "New ship or base spawned from a blueprint", On),
         new("starter_placed", "Starter block placed (new base or vessel)", On),
         new("new_factory_mission", "New factory mission", On),
@@ -86,7 +96,12 @@ public static class GameEventSettings
         DefaultValue = d.Mode,
     }).ToArray();
 
-    public static FormField[] EventFields => EventChoiceFields.Cast<FormField>().ToArray();
+    /// <summary>Ground combat events: their own folded section ("Combat") in the settings.</summary>
+    public static readonly HashSet<string> CombatIds = ["big_enemy", "low_ammo", "poi_entered", "poi_back", "poi_cleared", "kill_report", "affliction_untreated", "boss_fight", "auto_heal", "auto_heal_none"];
+
+    public static FormField[] EventFields => EventChoiceFields.Where(f => !CombatIds.Contains(f.Name["Event_".Length..])).Cast<FormField>().ToArray();
+
+    public static FormField[] CombatFields => EventChoiceFields.Where(f => CombatIds.Contains(f.Name["Event_".Length..])).Cast<FormField>().ToArray();
 
     public static readonly FormArrayOfObjectsField LevelsField = new()
     {

@@ -119,17 +119,23 @@ public class NewMissionTests
 public class SettingsFormTests
 {
     [Fact]
-    public async Task Game_events_and_vitals_sit_in_their_own_folded_sections()
+    public async Task Game_events_combat_and_vitals_sit_in_their_own_folded_sections()
     {
         var fields = await new Voxta.Modules.Empyrion.Configuration.ModuleConfigurationProvider()
             .GetModuleConfigurationFieldsAsync(null!, null!, CancellationToken.None);
         var list = fields.ToList();
         var titles = list.Select((f, i) => (f, i)).Where(x => x.f is Voxta.Model.Shared.Forms.FormTitleField t && t.Advanced).Select(x => x.i).ToList();
-        Assert.Equal(2, titles.Count);
+        Assert.Equal(3, titles.Count);
+        var settings = Voxta.Modules.Empyrion.Configuration.GameEventSettings.Definitions.Select(d => d.Id).ToList();
+        var combatIds = Voxta.Modules.Empyrion.Configuration.GameEventSettings.CombatIds;
         var events = list.Skip(titles[0] + 1).TakeWhile(f => f is not Voxta.Model.Shared.Forms.FormTitleField).Select(f => f.Name).ToList();
-        Assert.Equal(Voxta.Modules.Empyrion.Configuration.GameEventSettings.Definitions.Select(d => "Event_" + d.Id), events);
+        Assert.Equal(settings.Where(id => !combatIds.Contains(id)).Select(id => "Event_" + id), events);
         Assert.DoesNotContain("Event_player_died", events);
-        Assert.Equal(["GameEventLevels"], list.Skip(titles[1] + 1).Select(f => f.Name));
+        var combat = list.Skip(titles[1] + 1).TakeWhile(f => f is not Voxta.Model.Shared.Forms.FormTitleField).Select(f => f.Name).ToList();
+        // the auto-heal switch and threshold first, then the combat event rows
+        Assert.Equal(new[] { "AutoHeal", "AutoHealPercent" }.Concat(settings.Where(combatIds.Contains).Select(id => "Event_" + id)), combat);
+        Assert.Equal(12, combat.Count);
+        Assert.Equal(["GameEventLevels"], list.Skip(titles[2] + 1).Select(f => f.Name));
         Assert.Contains("VcSuffix", list.Take(titles[0]).Select(f => f.Name));
         Assert.Contains("Tools", list.Take(titles[0]).Select(f => f.Name));
     }

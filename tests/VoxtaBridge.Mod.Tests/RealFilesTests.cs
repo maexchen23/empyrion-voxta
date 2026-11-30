@@ -31,6 +31,23 @@ public class RealFilesTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Real_files_enemy_classes()
+    {
+        var scenario = Environment.GetEnvironmentVariable("GAMETEXT_SCENARIO");
+        var file = string.IsNullOrEmpty(scenario) ? null : Path.Combine(scenario, "Content", "Configuration", "EClassConfig.ecf");
+        if (file == null || !File.Exists(file)) return;
+        var c = new EnemyClasses();
+        using (var r = new StreamReader(file)) c.Load(r);
+        foreach (var n in new[] { "Eden_InfectedRunner", "ZiraxSentinelLaser", "ZiraxMinigun", "Mechanoid", "MechaBotTank", "AssaultMech", "GuardMech", "Eden_SmugglerBoss" })
+            output.WriteLine($"{n}: {c.Hp(n)} HP, big {c.IsBig(n)}");
+        Assert.True(c.Count > 500);
+        Assert.False(c.IsBig("Mechanoid"));
+        Assert.False(c.IsBig("ZiraxSentinelLaser"));
+        Assert.True(c.IsBig("MechaBotTank"));
+        Assert.True(c.IsBig("AssaultMech"));
+    }
+
+    [Fact]
     public void Real_files_ammo_and_weapons()
     {
         var content = Environment.GetEnvironmentVariable("GAMETEXT_CONTENT");

@@ -45,6 +45,7 @@ public class ModuleConfigurationProvider : ModuleConfigurationProviderBase, IMod
         new(EmpyrionConstants.AddMapMarkerTool, "Add Permanent Map Marker"),
         new(EmpyrionConstants.PlanCraftTool, "Plan Crafting"),
         new(EmpyrionConstants.CraftTool, "Craft (VC container)"),
+        new(EmpyrionConstants.UseItemTool, "Use A Med Or Food Item For The Player"),
         new(EmpyrionConstants.PlanMicroJumpTool, "Plan Micro Jump"),
         new(EmpyrionConstants.MicroJumpTool, "Micro Jump (moves the ship)"),
         new(EmpyrionConstants.TransferItemsTool, "Transfer Items (changes the game)"),
@@ -102,6 +103,33 @@ public class ModuleConfigurationProvider : ModuleConfigurationProviderBase, IMod
     public static readonly FormTitleField VitalsTitle = Folded(FormTitleField.Create(
         "Vitals and Tanks",
         text: "When the character hears about the player's vitals and the ship's tanks (needs 'React to Game Events')."));
+
+    /// <summary>Folded section with the ground combat events.</summary>
+    public static readonly FormTitleField CombatTitle = Folded(FormTitleField.Create(
+        "Combat",
+        text: "Ground combat and injuries: big enemies, low ammo, POIs entered, returned to and cleared, status reports, untreated " +
+              "afflictions (needs 'React to Game Events'). The sensor sweep, the held weapon, the POI stats and the afflictions are always " +
+              "in the context; health warnings wait while a med item is healing."));
+
+    public static readonly FormBooleanField AutoHeal = new()
+    {
+        Name = "AutoHeal",
+        Label = "Use Healing Items Automatically",
+        Text = "At or below the health below, the bridge uses a healing item from the player's inventory (bag or toolbar) by itself " +
+               "and the character is told afterwards. Only everyday med items (bandages, health packs, trauma kits …): rare ones " +
+               "(e.g. Emergency Life Support) and food are only used when the player asks for them.",
+        DefaultValue = false,
+    };
+
+    public static readonly FormIntField AutoHealPercent = new()
+    {
+        Name = "AutoHealPercent",
+        Label = "Auto-Heal At Health (%)",
+        Text = "Health in percent at or below which a healing item is used automatically.",
+        DefaultValue = 50,
+        Min = 10,
+        Max = 90,
+    };
 
     /// <summary>Folded section with the predefined game events (replaces "Mission Announcements").</summary>
     public static readonly FormTitleField GameEventsTitle = Folded(FormTitleField.Create(
@@ -226,7 +254,7 @@ public class ModuleConfigurationProvider : ModuleConfigurationProviderBase, IMod
             GameEventsTitle
         );
         // the game event dropdowns and the vitals/tanks table close the folded section (FormBuilder.Build takes no arrays)
-        fields = [.. fields, .. GameEventSettings.EventFields, VitalsTitle, GameEventSettings.LevelsField];
+        fields = [.. fields, .. GameEventSettings.EventFields, CombatTitle, AutoHeal, AutoHealPercent, .. GameEventSettings.CombatFields, VitalsTitle, GameEventSettings.LevelsField];
         return Task.FromResult(fields);
     }
 }

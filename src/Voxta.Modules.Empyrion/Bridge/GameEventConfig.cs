@@ -75,7 +75,7 @@ public sealed class GameEventConfig
         {
             var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["event"] = e.Id ?? e.Name };
             var w = HiddenWatches.FirstOrDefault(x => Watches.Matches(x, snapshot));
-            if (w != null) list.Add(e with { Important = w.Announce });
+            if (w != null) list.Add(e with { Important = w.Announce && !e.Quiet });
         }
         return list;
     }

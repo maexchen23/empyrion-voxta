@@ -103,6 +103,7 @@ namespace VoxtaBridge
         static readonly Regex Entered = new Regex(@"Check:\s*PlayfieldTypeEntered[ \t]*\n\s*Names:[ \t]*\n((?:[ \t]*-[ \t]*[^\n]+\n?)+)", RegexOptions.Compiled);
         static readonly Regex TypesList = new Regex(@"\n\s{4}PlayfieldTypes:[ \t]*\n((?:[ \t]*-[ \t]*[^\n]+\n?)+)", RegexOptions.Compiled);
         static readonly Regex ListItem = new Regex(@"-[ \t]*([^\n]+)", RegexOptions.Compiled);
+        static readonly Regex TaskTitle = new Regex(@"\n\s+- TaskTitle:", RegexOptions.Compiled);
         static readonly Regex Hidden = new Regex(@"^\s{4}Visibility:\s*Never\b", RegexOptions.Compiled | RegexOptions.Multiline);
         static readonly Regex TextKey = new Regex(@"(?:^|[|;:\s])((?:eden_)?pda_\w+)", RegexOptions.Compiled);
         static readonly Regex DlgMessage = new Regex(@"(?:StartMessage|CompletedMessage):\s*'?dlg;(\w+)\|", RegexOptions.Compiled);
@@ -135,6 +136,9 @@ namespace VoxtaBridge
                 if (Hidden.IsMatch(chapter)) continue;
                 var entered = Entered.Match(chapter);
                 if (!entered.Success) continue;
+                // a report is a one-step chapter (or an assessment); story chapters and intros with a "reach orbit" or
+                // "go to the trading station" step are not (RE2: the survivor intro's supply cache line came up on warp-in)
+                if (TaskTitle.Matches(chapter).Count > 1 && title.IndexOf("Assessment", StringComparison.OrdinalIgnoreCase) < 0) continue;
                 var names = ListItem.Matches(entered.Groups[1].Value).Cast<Match>().Select(m => m.Groups[1].Value.Trim().Trim('\'', '"')).ToList();
                 var all = TextKey.Matches(chapter).Cast<Match>().Select(m => Text(m.Groups[1].Value)).Where(s => !string.IsNullOrEmpty(s)).ToList();
                 var kind = all.Any(s => s.Equals("Security Assessment", StringComparison.OrdinalIgnoreCase)) || title.StartsWith("Security", StringComparison.OrdinalIgnoreCase)

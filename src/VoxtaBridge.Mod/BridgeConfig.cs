@@ -46,6 +46,17 @@ namespace VoxtaBridge
         public bool QuestLog = false;
         /// <summary>Combat probe: log game events, NPCs near players and kill statistics (read-only, for development).</summary>
         public bool CombatProbe = false;
+        /// <summary>
+        /// Enemy classes (EClassConfig names, comma separated) called out as big enemies whatever their hit points, on top of
+        /// <see cref="EnemyClasses.DefaultNotable"/>.
+        /// </summary>
+        public string NotableEnemies = "";
+        /// <summary>POST /use-item and auto-healing: the character uses a med item (or food, buff item) from the player's inventory for them.</summary>
+        public bool ItemUseEnabled = true;
+        /// <summary>Med items above this market price are rare: used only when the player names them (never automatically).</summary>
+        public int RareMedPrice = MedPolicy.DefaultRarePrice;
+        /// <summary>More rare items (item names, comma separated, on top of <see cref="MedPolicy.DefaultRare"/>); "!Name" makes one not rare.</summary>
+        public string RareMedItems = "";
         /// <summary>POST /devices write actions (signals, devices, power, shield, LCD, teleporter, tanks) on own structures.</summary>
         public bool DeviceControlEnabled = true;
         /// <summary>Development write tools, not part of the normal game: the write probe's command file
@@ -88,6 +99,10 @@ namespace VoxtaBridge
             if (values.TryGetValue("RequireConstructor", out var rc) && bool.TryParse(rc, out var rcb)) cfg.RequireConstructor = rcb;
             if (values.TryGetValue("QuestLog", out var ql) && bool.TryParse(ql, out var qlb)) cfg.QuestLog = qlb;
             if (values.TryGetValue("CombatProbe", out var cp) && bool.TryParse(cp, out var cpb)) cfg.CombatProbe = cpb;
+            if (values.TryGetValue("NotableEnemies", out var ne)) cfg.NotableEnemies = ne ?? "";
+            if (values.TryGetValue("ItemUseEnabled", out var iu) && bool.TryParse(iu, out var iub)) cfg.ItemUseEnabled = iub;
+            if (values.TryGetValue("RareMedPrice", out var rmp) && int.TryParse(rmp, out var rmpi) && rmpi > 0) cfg.RareMedPrice = rmpi;
+            if (values.TryGetValue("RareMedItems", out var rmi)) cfg.RareMedItems = rmi ?? "";
             if (values.TryGetValue("DeviceControlEnabled", out var dc) && bool.TryParse(dc, out var dcb)) cfg.DeviceControlEnabled = dcb;
             if (values.TryGetValue("DevWriteTools", out var dw) && bool.TryParse(dw, out var dwb)) cfg.DevWriteTools = dwb;
             if (values.TryGetValue("AllowUnverifiedGameInternals", out var ag) && bool.TryParse(ag, out var agb)) cfg.AllowUnverifiedGameInternals = agb;
@@ -117,6 +132,7 @@ namespace VoxtaBridge
                         $"PlayerVolumeLimit={cfg.PlayerVolumeLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n" +
                         $"RequireConstructor={cfg.RequireConstructor}\n" +
                         $"QuestLog={cfg.QuestLog}\n" +
+                        $"ItemUseEnabled={cfg.ItemUseEnabled}\nRareMedPrice={cfg.RareMedPrice}\nRareMedItems={cfg.RareMedItems}\n" +
                         $"DeviceControlEnabled={cfg.DeviceControlEnabled}\nAllowUnverifiedGameInternals={cfg.AllowUnverifiedGameInternals}\nDevWriteTools={cfg.DevWriteTools}\n" +
                         $"MicroJumpEnabled={cfg.MicroJumpEnabled}\nMicroJumpMinMeters={cfg.MicroJumpMinMeters}\nMicroJumpMaxMeters={cfg.MicroJumpMaxMeters}\n" +
                         $"MicroJumpCooldownSeconds={cfg.MicroJumpCooldownSeconds}\nMicroJumpRequireDrive={cfg.MicroJumpRequireDrive}\nMicroJumpHitLockSeconds={cfg.MicroJumpHitLockSeconds}\n" +

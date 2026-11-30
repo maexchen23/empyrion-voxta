@@ -20,6 +20,10 @@ public class TurretRangesTests
             }
             { Block Name: TurretBlocks
             }
+            { Block Name: BrokenTurretDome
+            }
+            { Block Name: BrokenTurretGun, Ref: BrokenTurretDome
+            }
             """));
         r.LoadItems(new StringReader("""
             { +Item Id: 900, Name: BaseWeapon
@@ -57,6 +61,14 @@ public class TurretRangesTests
         var r = Load();
         Assert.Null(r.Longest(["SentryGun015", "TurretDrill", "TurretBlocks", "Turret", "TurretUnknown"], false));
         Assert.Equal(700, r.Longest(["SentryGun015", "TurretGun"], false));
+    }
+
+    [Fact]
+    public void Broken_decoration_has_no_range_but_a_text_cut_of_its_name_would()
+    {
+        var r = Load();
+        Assert.Null(r.Of("BrokenTurretGun", false));        // exact name from the block table
+        Assert.Equal(700, r.Of("TurretGunE", false));       // what a text match used to make of it
     }
 
     [Fact]

@@ -38,6 +38,56 @@ namespace VoxtaBridge
             return (code, json);
         }
 
+        /// <summary>
+        /// Playfield server: how many of these items (internal names, comma separated) are in the containers in reach of the
+        /// player (not the player's inventory), and the container holding the most. Answer: "stock" = "name=count@label;…"
+        /// for the items found. Used by the call-outs that would otherwise send the player shopping.
+        /// </summary>
+        static string ExecuteStock(Dictionary<string, string> req)
+        {
+            var pfName = req.Get("playfield");
+            var pf = playfields.FirstOrDefault(x => x.Name == pfName);
+            if (pf == null) return Error($"The playfield {pfName} is not loaded on this server process.");
+            int.TryParse(req.Get("player"), out var playerId);
+            var player = pf.Players?.Values.FirstOrDefault(x => x.Id == playerId);
+            if (player == null) return Error("The player is not on this playfield right now.");
+            var active = ResolveActive(pf, player, true, ParseRange(null));
+            var all = ActiveScope(pf, active, player, true, ParseRange(null), includeRangeContainers: true, new List<InRange>(), null, new ScopeTiming());
+            var contents = all.Select(c => (c, stacks: c.GetStacks())).ToList();
+            var parts = new List<string>();
+            foreach (var name in (req.Get("items") ?? "").Split(',').Select(n => n.Trim()).Where(n => n.Length > 0).Distinct())
+            {
+                var id = ItemIdOf(name);
+                if (id == 0) continue;
+                var per = contents.Select(x => (label: x.c.Label, n: x.stacks.Where(st => st.Id == id).Sum(st => st.Count))).Where(x => x.n > 0).ToList();
+                if (per.Count == 0) continue;
+                var most = per.OrderByDescending(x => x.n).First();
+                parts.Add($"{name}={per.Sum(x => x.n)}@{most.label.Replace(";", ",").Replace("=", " ")}");
+            }
+            return new Json().Obj().Prop("ok", true).Prop("stock", string.Join(";", parts)).EndObj().ToString();
+        }
+
+        /// <summary>Dedi, worker thread (blocks on the playfield server): the "stock" op for a player, parsed.</summary>
+        static Dictionary<string, (int count, string where)> StockInReach(string steamId, IEnumerable<string> items)
+        {
+            var result = new Dictionary<string, (int, string)>(StringComparer.OrdinalIgnoreCase);
+            var list = items.Where(i => !string.IsNullOrEmpty(i)).Distinct().ToList();
+            if (list.Count == 0) return result;
+            try
+            {
+                var (code, json, _) = ForwardToPlayfield("stock", steamId, ("items", string.Join(",", list)));
+                if (code != 200 || !JsonBool(json, "ok")) return result;
+                foreach (var part in (JsonString(json, "stock") ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var eq = part.IndexOf('='); var at = part.IndexOf('@');
+                    if (eq <= 0 || at <= eq || !int.TryParse(part.Substring(eq + 1, at - eq - 1), out var n)) continue;
+                    result[part.Substring(0, eq)] = (n, part.Substring(at + 1));
+                }
+            }
+            catch (Exception e) { Log($"stock: {e.GetType().Name}: {e.Message}"); }
+            return result;
+        }
+
         /// <summary>Playfield server: search, build the answer, log the timing.</summary>
         static string ExecuteFind(Dictionary<string, string> req)
         {

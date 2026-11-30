@@ -164,6 +164,24 @@ public sealed class BridgeClient
         return PostFormAsync("/cooldowns", form, cancellationToken);
     }
 
+    /// <summary>POST /use-item: use one item from the player's inventory for them (a named item, or the right one for an affliction / health).</summary>
+    public Task<JsonDocument> UseItemAsync(string? item, string? forWhat, string? steamId, CancellationToken cancellationToken)
+    {
+        var form = new List<KeyValuePair<string, string>>();
+        if (!string.IsNullOrWhiteSpace(item)) form.Add(new("item", item.Trim()));
+        if (!string.IsNullOrWhiteSpace(forWhat)) form.Add(new("for", forWhat.Trim()));
+        if (!string.IsNullOrWhiteSpace(steamId)) form.Add(new("player", steamId.Trim()));
+        return PostFormAsync("/use-item", form, cancellationToken);
+    }
+
+    /// <summary>POST /auto-heal: the auto-heal setting (repeated while the chat runs; the bridge forgets it after 10 minutes).</summary>
+    public Task<JsonDocument> AutoHealAsync(bool enabled, int threshold, string? steamId, CancellationToken cancellationToken)
+    {
+        var form = new List<KeyValuePair<string, string>> { new("enabled", enabled ? "true" : "false"), new("threshold", threshold.ToString(System.Globalization.CultureInfo.InvariantCulture)) };
+        if (!string.IsNullOrWhiteSpace(steamId)) form.Add(new("player", steamId.Trim()));
+        return PostFormAsync("/auto-heal", form, cancellationToken);
+    }
+
     /// <summary>POST /quest-pursue: pursue one trader mission (its line goes into the live context), or "none".</summary>
     public Task<JsonDocument> PursueQuestAsync(string name, string? steamId, CancellationToken cancellationToken)
     {
